@@ -856,24 +856,54 @@
   ['#w-h', '#w-m', '#w-ap'].forEach((sel) => {
     const el = $(sel);
     let t = null;
-    el.addEventListener('scroll', () => { markWheel(el); clearTimeout(t); t = setTimeout(() => { setWheel(el, wheelIndex(el), true); if (quick && qWheelOn()) qText(); }, 140); });
+    el.addEventListener('scroll', () => { markWheel(el); if (sel === '#w-h') checkHourFlip(); clearTimeout(t); t = setTimeout(() => { setWheel(el, wheelIndex(el), true); if (quick && qWheelOn()) qText(); }, 140); });
     el.addEventListener('click', (e) => { const it = e.target.closest('.it'); if (it) setWheel(el, Number(it.dataset.i), true); });
   });
+  // Hour wheel: repeats 1-12 many times so scrolling wraps. Crossing a 12/1 boundary toggles AM/PM.
+  const HOUR_CYCLES = 20; // 20 × 12 = 240 slots, plenty of scroll room
+  const HOUR_MID_CYCLE = 10; // start in the middle so user can scroll both ways
+  let lastHourCycle = HOUR_MID_CYCLE; // track which cycle we're in to detect AM/PM flips
+  function fillHourWheel() {
+    const hours = [];
+    for (let c = 0; c < HOUR_CYCLES; c++) for (let i = 1; i <= 12; i++) hours.push(String(i));
+    fillWheel($('#w-h'), hours);
+  }
+  function hourToIndex(h12) { return HOUR_MID_CYCLE * 12 + (h12 - 1); }
+  function indexToHour(i) { return (i % 12) + 1; }
+  function indexToCycle(i) { return Math.floor(i / 12); }
+
   function setWheelTime(hhmm) {
     let [h, m] = hhmm.split(':').map(Number);
     wheelMins = Array.from({ length: 12 }, (_, i) => i * 5);
     if (!wheelMins.includes(m)) { wheelMins.push(m); wheelMins.sort((a, b) => a - b); }
-    fillWheel($('#w-h'), Array.from({ length: 12 }, (_, i) => String(i + 1)));
+    fillHourWheel();
     fillWheel($('#w-m'), wheelMins.map(pad));
     fillWheel($('#w-ap'), ['AM', 'PM']);
+    const startIdx = hourToIndex((h % 12) || 12);
+    lastHourCycle = indexToCycle(startIdx);
     requestAnimationFrame(() => {
-      setWheel($('#w-h'), ((h % 12) || 12) - 1);
+      setWheel($('#w-h'), startIdx);
       setWheel($('#w-m'), wheelMins.indexOf(m));
       setWheel($('#w-ap'), h < 12 ? 0 : 1);
     });
   }
+  // Detect AM/PM flip when hour wheel crosses a 12/1 boundary
+  function checkHourFlip() {
+    const idx = wheelIndex($('#w-h'));
+    const cycle = indexToCycle(idx);
+    if (cycle !== lastHourCycle) {
+      // Each cycle boundary means crossing 12→1 or 1→12, toggle AM/PM
+      const flips = Math.abs(cycle - lastHourCycle);
+      if (flips % 2 === 1) {
+        const apIdx = wheelIndex($('#w-ap'));
+        setWheel($('#w-ap'), apIdx === 0 ? 1 : 0, true);
+      }
+      lastHourCycle = cycle;
+    }
+  }
   function wheelTime() {
-    const h12 = wheelIndex($('#w-h')) + 1, m = wheelMins[wheelIndex($('#w-m'))] || 0, pm = wheelIndex($('#w-ap')) === 1;
+    const idx = wheelIndex($('#w-h'));
+    const h12 = indexToHour(idx), m = wheelMins[wheelIndex($('#w-m'))] || 0, pm = wheelIndex($('#w-ap')) === 1;
     const h = (h12 % 12) + (pm ? 12 : 0);
     return pad(h) + ':' + pad(m);
   }
