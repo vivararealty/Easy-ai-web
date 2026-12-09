@@ -1,5 +1,5 @@
 /* Easy AI offline support: keeps the app's own files so it opens without internet. */
-const VERSION = '20261209232506';
+const VERSION = '20261209233135';
 const FILES = ["./", "app.css", "app.js", "config.js", "fonts/figtree-latin-400-normal.woff2", "fonts/figtree-latin-500-normal.woff2", "fonts/figtree-latin-700-normal.woff2", "fonts/figtree-latin-800-normal.woff2", "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-192.png", "icons/maskable-512.png", "index.html", "lib/firebase-app-compat.js", "lib/firebase-auth-compat.js", "lib/firebase-firestore-compat.js", "logo-mark.png", "manifest.webmanifest", "sounds/chime_bright_steps.ogg", "sounds/chime_morning_dew.ogg", "sounds/chime_singing_bowl.ogg", "sounds/chime_soft_glass.ogg", "sounds/chime_sparkle.ogg", "sounds/chime_velvet.ogg", "sounds/ring_lagoon.ogg", "sounds/ring_lift.ogg", "sounds/ring_sunrise.ogg", "sounds/ring_velvet.ogg", "sounds/ring_zen.ogg", "sync.js", "webnative.js"];
 const CACHE = 'easyai-' + VERSION;
 self.addEventListener('install', (e) => {
@@ -18,10 +18,11 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(fetch(req).then((r) => { const c = r.clone(); caches.open(CACHE).then((x) => x.put('./', c)); return r; }).catch(() => caches.match('./').then((r) => r || caches.match('index.html'))));
     return;
   }
-  e.respondWith(caches.match(req, { ignoreSearch: true }).then((hit) => hit || fetch(req).then((r) => {
+  // network-first for app files so updates land immediately; cache as fallback for offline
+  e.respondWith(fetch(req).then((r) => {
     if (r.ok) { const c = r.clone(); caches.open(CACHE).then((x) => x.put(req, c)); }
     return r;
-  })));
+  }).catch(() => caches.match(req, { ignoreSearch: true })));
 });
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
