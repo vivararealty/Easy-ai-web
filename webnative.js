@@ -1,0 +1,289 @@
+/* Easy AI on a computer: does in the browser what the phone does natively.
+   Only used when the page is not inside the Android app. */
+(function () {
+  'use strict';
+  if (window.Native) return; // inside the Android app
+
+  const ls = (() => { try { return window.localStorage; } catch (e) { return null; } })();
+  const get = (k, d) => { try { const v = ls && ls.getItem(k); return v == null ? d : v; } catch (e) { return d; } };
+  const set = (k, v) => { try { if (ls) ls.setItem(k, v); } catch (e) { } };
+  const call = (fn, ...a) => { try { const E = window.EasyAI; if (E && E[fn]) E[fn](...a); } catch (e) { } };
+  const pad = (n) => String(n).padStart(2, '0');
+  const ymd = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  const API_URL = 'https://api.anthropic.com/v1/messages';
+
+  // ---------- voice out (browser voices) ----------
+  let voicePref = { name: '', rate: 0.95, pitch: 1.0 };
+  let gen = 0;
+  function englishVoices() {
+    const all = (window.speechSynthesis && speechSynthesis.getVoices()) || [];
+    return all.filter((v) => /^en([-_]|$)/i.test(v.lang));
+  }
+  function bestVoice() {
+    const vs = englishVoices();
+    const score = (v) => (/natural|neural|online|google/i.test(v.name) ? 50 : 0) + (/en[-_]GB/i.test(v.lang) ? 20 : /en[-_]US/i.test(v.lang) ? 15 : 0) + (v.localService ? 0 : 5);
+    return vs.sort((a, b) => score(b) - score(a))[0] || null;
+  }
+  function pickVoice() {
+    const vs = englishVoices();
+    return vs.find((v) => v.name === voicePref.name) || bestVoice();
+  }
+  if (window.speechSynthesis) speechSynthesis.onvoiceschanged = () => call('onVoices');
+
+  // ---------- voice in (Chrome / Edge speech recognition) ----------
+  let rec = null;
+
+  // ---------- sounds ----------
+  let ringAudio = null;
+  function soundUrl(key, brief) {
+    if (!key || key === 'default') key = brief ? 'ring_sunrise' : 'chime_soft_glass';
+    return 'sounds/' + key + '.ogg';
+  }
+  function stopRing() { if (ringAudio) { try { ringAudio.pause(); } catch (e) { } ringAudio = null; } }
+  function startRing(brief) {
+    stopRing();
+    const st = state();
+    const s = st.settings || {};
+    ringAudio = new Audio(soundUrl(brief ? s.ringtone : s.chime, brief));
+    ringAudio.loop = true;
+    ringAudio.play().catch(() => { });
+    setTimeout(stopRing, 90 * 1000);
+  }
+  let previewAudio = null;
+
+  // ---------- state ----------
+  function state() { try { return JSON.parse(get('easyai-state', '') || '{}'); } catch (e) { return {}; } }
+
+  // ---------- reminders and briefs while the page is open ----------
+  const fired = new Set((() => { try { return JSON.parse(get('easyai-fired', '[]')); } catch (e) { return []; } })());
+  function markFired(k) { fired.add(k); set('easyai-fired', JSON.stringify([...fired].slice(-300))); }
+  function occurs(t, day) {
+    if (t.repeat && (t.skipDates || []).includes(day)) return false;
+    if (day === t.date) return true;
+    if (!t.repeat || day < t.date) return false;
+    const [y, m, d] = day.split('-').map(Number), wd = new Date(y, m - 1, d).getDay();
+    if (t.repeat === 'daily') return true;
+    if (t.repeat === 'weekdays') return wd !== 0 && wd !== 6;
+    if (t.repeat === 'weekly') { const [a, b, c] = t.date.split('-').map(Number); return wd === new Date(a, b - 1, c).getDay(); }
+    return false;
+  }
+  const isDone = (t, day) => t.repeat ? (t.doneDates || []).includes(day) : !!t.done;
+  function at(day, hhmm) { const [y, m, d] = day.split('-').map(Number), [h, mi] = hhmm.split(':').map(Number); return new Date(y, m - 1, d, h, mi).getTime(); }
+  function fire(ring) {
+    startRing(ring.kind === 'brief');
+    try {
+      if ('Notification' in window && Notification.permission === 'granted') {
+        const n = new Notification(ring.kind === 'brief' ? 'Easy AI is calling' : (ring.title || 'Reminder'), {
+          body: ring.kind === 'brief' ? (ring.brief === 'evening' ? 'Evening check-out' : 'Morning check-in') : 'Reminder' + (ring.time ? ' · ' + ring.time : ''),
+          icon: 'icons/icon-192.png', tag: ring.key, requireInteraction: true
+        });
+        n.onclick = () => { window.focus(); n.close(); };
+      }
+    } catch (e) { }
+    call('openRing', ring);
+  }
+  function tick() {
+    const st = state(), now = Date.now(), today = ymd(new Date());
+    const tasks = st.tasks || [], s = st.settings || {};
+    for (const t of tasks) {
+      if (!t.time || t.remind == null) continue;
+      for (const day of [today, ymd(new Date(now + 86400000))]) {
+        if (!occurs(t, day) || isDone(t, day)) continue;
+        const when = at(day, t.time) - Number(t.remind) * 60000;
+        const key = 'task:' + t.id + ':' + day;
+        if (now >= when && now - when < 120000 && !fired.has(key)) {
+          markFired(key);
+          fire({ kind: 'reminder', taskId: t.id, title: t.title, day, time: t.time, remind: t.remind, key });
+          return;
+        }
+      }
+    }
+    for (const which of ['morning', 'evening']) {
+      if (s[which + 'On'] === false) continue;
+      const tm = s[which] || (which === 'morning' ? '06:45' : '20:45');
+      const when = at(today, tm), key = 'brief:' + which + ':' + today;
+      if (now >= when && now - when < 120000 && !fired.has(key)) {
+        markFired(key);
+        fire({ kind: 'brief', brief: which, day: today, time: tm, key, title: which === 'morning' ? 'Morning check-in' : 'Evening check-out' });
+        return;
+      }
+    }
+    const sn = (() => { try { return JSON.parse(get('easyai-snoozes', '[]')); } catch (e) { return []; } })();
+    const due = sn.find((x) => x.at <= now);
+    if (due) {
+      set('easyai-snoozes', JSON.stringify(sn.filter((x) => x !== due)));
+      fire(Object.assign({}, due, { snooze: true, key: 'snooze:' + due.key + ':' + due.at }));
+    }
+  }
+  setInterval(tick, 15000);
+  setTimeout(tick, 3000);
+
+  // ---------- the bridge ----------
+  window.Native = {
+    isWeb: true,
+    loadState: () => get('easyai-state', ''),
+    saveState: (j) => set('easyai-state', j),
+    takePendingRing: () => '',
+    ringAction: (what, json) => {
+      stopRing();
+      let r = {}; try { r = JSON.parse(json); } catch (e) { }
+      if (what === 'done' && r.taskId) {
+        const st = state();
+        const t = (st.tasks || []).find((x) => x.id === r.taskId);
+        if (t) {
+          if (t.repeat) { const s = new Set(t.doneDates || []); s.add(r.day); t.doneDates = [...s]; } else t.done = true;
+          set('easyai-state', JSON.stringify(st));
+        }
+      }
+      if (what === 'snooze' || what === 'later') {
+        const sn = (() => { try { return JSON.parse(get('easyai-snoozes', '[]')); } catch (e) { return []; } })();
+        sn.push(Object.assign({}, r, { at: Date.now() + (what === 'snooze' ? 10 : 15) * 60000 }));
+        set('easyai-snoozes', JSON.stringify(sn));
+      }
+    },
+    stopRinging: () => stopRing(),
+    ringClosed: () => stopRing(),
+    setStatusBar: (color) => { const m = document.querySelector('meta[name=theme-color]'); if (m) m.setAttribute('content', color); },
+    setScreen: () => { },
+    launchMode: () => '',
+    isLocked: () => false,
+    finishTalk: () => { },
+    systemDark: () => !!(window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches),
+
+    canSpeak: () => !!window.speechSynthesis,
+    speakQueued: (text, id, first) => {
+      if (!window.speechSynthesis) { setTimeout(() => call('onSpeak', 'done', id), 50); return; }
+      if (first) { gen++; speechSynthesis.cancel(); }
+      const g = gen;
+      const u = new SpeechSynthesisUtterance(text);
+      const v = pickVoice();
+      if (v) { u.voice = v; u.lang = v.lang; }
+      u.rate = Number(voicePref.rate) || 0.95;
+      u.pitch = Number(voicePref.pitch) || 1;
+      u.onend = () => { if (g === gen) call('onSpeak', 'done', id); };
+      u.onerror = () => { if (g === gen) call('onSpeak', 'done', id); };
+      speechSynthesis.speak(u);
+    },
+    speak: (text, id) => window.Native.speakQueued(text, id, true),
+    stopSpeaking: () => { gen++; if (window.speechSynthesis) speechSynthesis.cancel(); },
+    pauseSpeaking: () => { gen++; if (window.speechSynthesis) speechSynthesis.cancel(); },
+    setSpeaker: () => { },
+    setVoice: (json) => { try { voicePref = Object.assign(voicePref, JSON.parse(json)); } catch (e) { } },
+    voiceList: () => {
+      const vs = englishVoices();
+      if (!vs.length) return JSON.stringify({ engines: [], voices: [] });
+      const cur = pickVoice();
+      return JSON.stringify({
+        engines: [], engine: '', current: cur ? cur.name : '',
+        voices: vs.map((v) => ({ name: v.name, label: v.name.replace(/^(Microsoft|Google)\s+/, '') + ' · ' + v.lang }))
+      });
+    },
+
+    listen: () => {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) { setTimeout(() => call('onListen', { type: 'error', code: 'unavailable' }), 30); return; }
+      try { if (rec) rec.abort(); } catch (e) { }
+      rec = new SR();
+      rec.lang = (navigator.language || 'en-GB');
+      rec.interimResults = true;
+      rec.continuous = false;
+      rec.maxAlternatives = 1;
+      let finalText = '', got = false;
+      rec.onstart = () => call('onListen', { type: 'ready' });
+      rec.onresult = (e) => {
+        let interim = '';
+        for (let i = e.resultIndex; i < e.results.length; i++) {
+          const r = e.results[i];
+          if (r.isFinal) finalText += r[0].transcript; else interim += r[0].transcript;
+        }
+        got = true;
+        if (interim) call('onListen', { type: 'partial', text: (finalText + ' ' + interim).trim() });
+      };
+      rec.onerror = (e) => {
+        const map = { 'no-speech': 6, 'audio-capture': 3, 'not-allowed': 'denied', 'service-not-allowed': 'denied', network: 2 };
+        if (e.error === 'aborted') return;
+        got = true;
+        call('onListen', { type: 'error', code: map[e.error] || 5 });
+      };
+      rec.onend = () => {
+        if (finalText.trim()) call('onListen', { type: 'final', text: finalText.trim() });
+        else if (!got) call('onListen', { type: 'error', code: 7 });
+        rec = null;
+      };
+      try { rec.start(); } catch (e) { call('onListen', { type: 'error', code: 'unavailable' }); }
+    },
+    stopListening: () => { try { if (rec) rec.abort(); } catch (e) { } rec = null; },
+
+    hasApiKey: () => !!get('easyai-key', ''),
+    apiKeyHint: () => { const k = get('easyai-key', ''); return k.length < 8 ? '' : k.slice(0, 7) + '…' + k.slice(-4); },
+    setApiKey: (k) => set('easyai-key', String(k || '').trim()),
+    askClaude: (body, id) => {
+      const key = get('easyai-key', '');
+      if (!key) { setTimeout(() => call('onClaude', id, -1, '{"error":{"type":"no_key"}}'), 10); return; }
+      fetch(API_URL, { method: 'POST', headers: headers(key), body })
+        .then(async (r) => call('onClaude', id, r.status, await r.text()))
+        .catch((e) => call('onClaude', id, 0, JSON.stringify({ error: { type: 'network', message: String(e) } })));
+    },
+    askClaudeStream: (body, id) => {
+      const key = get('easyai-key', '');
+      if (!key) { setTimeout(() => call('onClaudeEnd', id, -1, '{"error":{"type":"no_key"}}'), 10); return; }
+      fetch(API_URL, { method: 'POST', headers: Object.assign(headers(key), { accept: 'text/event-stream' }), body })
+        .then(async (r) => {
+          if (!r.ok || !r.body) { call('onClaudeEnd', id, r.status, await r.text()); return; }
+          const reader = r.body.getReader(), dec = new TextDecoder();
+          let buf = '';
+          for (;;) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buf += dec.decode(value, { stream: true });
+            let nl;
+            while ((nl = buf.indexOf('\n')) >= 0) {
+              const line = buf.slice(0, nl).trim();
+              buf = buf.slice(nl + 1);
+              if (line.startsWith('data:')) {
+                const data = line.slice(5).trim();
+                if (data.startsWith('{')) { try { call('onClaudeEvent', id, JSON.parse(data)); } catch (e) { } }
+              }
+            }
+          }
+          call('onClaudeEnd', id, 200, '');
+        })
+        .catch((e) => call('onClaudeEnd', id, 0, JSON.stringify({ error: { type: 'network', message: String(e) } })));
+    },
+
+    permissions: () => JSON.stringify({ notifications: 'Notification' in window && Notification.permission === 'granted' }),
+    fixPermission: (which) => {
+      if (which === 'notifications' && 'Notification' in window) Notification.requestPermission().then(() => call('onPermissions'));
+    },
+    testRing: (kind) => {
+      setTimeout(() => {
+        const d = new Date(Date.now() + 10 * 60000);
+        const time = pad(d.getHours()) + ':' + pad(d.getMinutes());
+        fire(kind === 'brief'
+          ? { kind: 'brief', brief: new Date().getHours() < 15 ? 'morning' : 'evening', title: 'Test brief', day: ymd(d), time, key: 'test:brief', test: true }
+          : { kind: 'reminder', taskId: 'test', title: 'Test reminder', day: ymd(d), time, remind: 10, key: 'test:reminder', test: true });
+      }, 5000);
+    },
+    upcoming: () => '[]',
+    previewSound: (key, brief) => {
+      try { if (previewAudio) previewAudio.pause(); } catch (e) { }
+      previewAudio = new Audio(soundUrl(key, brief));
+      previewAudio.play().catch(() => { });
+    },
+    stopSoundPreview: () => { try { if (previewAudio) previewAudio.pause(); } catch (e) { } },
+    setSyncAuth: () => { }
+  };
+  function headers(key) {
+    return {
+      'content-type': 'application/json',
+      'x-api-key': key,
+      'anthropic-version': '2023-06-01',
+      'anthropic-dangerous-direct-browser-access': 'true'
+    };
+  }
+
+  // installable app
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => { }); });
+  }
+})();

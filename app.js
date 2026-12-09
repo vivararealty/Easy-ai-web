@@ -1,0 +1,2137 @@
+/* Easy AI — personal assistant. Screens, tasks, briefs and the Claude assistant. */
+(function () {
+  'use strict';
+
+  // ---------- bridge to the phone ----------
+  const N = window.Native || makeMockNative();
+  // Fastest, cheapest model first; if your account refuses it, the next one is tried and remembered.
+  const MODELS = ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-haiku-4-5', 'claude-sonnet-4-5'];
+  let MODEL = MODELS[0];
+
+  // ---------- helpers ----------
+  const $ = (s) => document.querySelector(s);
+  const $$ = (s) => Array.from(document.querySelectorAll(s));
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const pad = (n) => String(n).padStart(2, '0');
+  const ymd = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  const parse = (s) => { const [y, m, d] = String(s).split('-').map(Number); return new Date(y, m - 1, d); };
+  const addDays = (s, n) => { const d = parse(s); d.setDate(d.getDate() + n); return ymd(d); };
+  const today = () => ymd(new Date());
+  const DOW = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const validTime = (t) => /^([01]?\d|2[0-3]):[0-5]\d$/.test(String(t || ''));
+  const validDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d || '')) && !isNaN(parse(d).getTime());
+  const normTime = (t) => { if (!validTime(t)) return ''; const [h, m] = t.split(':'); return pad(+h) + ':' + m; };
+  function fmt12(t) {
+    if (!validTime(t)) return '';
+    const [h, m] = t.split(':').map(Number);
+    return (h % 12 || 12) + (m ? ':' + pad(m) : '') + (h < 12 ? 'am' : 'pm');
+  }
+  function fmt12full(t) {
+    if (!validTime(t)) return '';
+    const [h, m] = t.split(':').map(Number);
+    return (h % 12 || 12) + ':' + pad(m) + (h < 12 ? 'am' : 'pm');
+  }
+  const minsOf = (t) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+  const nowMins = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
+  const uid = () => 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  function listJoin(a) { return a.length < 2 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; }
+  function remindLabel(r) {
+    if (r == null || r === '' || r < 0) return '';
+    r = Number(r);
+    if (r === 0) return 'Alarm at the time';
+    if (r >= 1440) return 'Alarm 1 day before';
+    if (r >= 60) return 'Alarm ' + (r / 60) + ' hr before';
+    return 'Alarm ' + r + ' min before';
+  }
+
+  // ---------- state ----------
+  const DEF = {
+    name: '', morning: '06:45', evening: '20:45', morningOn: true, eveningOn: true,
+    defaultRemind: 10, ringSilent: true, voiceReplies: true,
+    greetMorning: '', greetEvening: '', tone: 'friendly',
+    theme: 'light', chime: 'chime_soft_glass', ringtone: 'ring_sunrise', talkLocked: true,
+    voice: { engine: '', name: '', rate: 0.95, pitch: 1.0 },
+    keepDays: 30,
+    brief: { today: true, steps: true, pending: true, tomorrow: true, finished: false, week: false }
+  };
+  let S = { tasks: [], trash: [], settings: JSON.parse(JSON.stringify(DEF)), onboarded: false };
+
+  function load() {
+    try {
+      const raw = N.loadState();
+      if (!raw) return;
+      const o = JSON.parse(raw);
+      S.tasks = Array.isArray(o.tasks) ? o.tasks.filter((t) => t && t.id && validDate(t.date)) : [];
+      S.trash = Array.isArray(o.trash) ? o.trash.filter((e) => e && e.tid && e.kind) : [];
+      S.settings = Object.assign({}, DEF, o.settings || {});
+      S.settings.brief = Object.assign({}, DEF.brief, (o.settings || {}).brief || {});
+      S.settings.voice = Object.assign({}, DEF.voice, (o.settings || {}).voice || {});
+      if (MODELS.includes(S.settings.model)) MODEL = S.settings.model;
+      S.onboarded = !!o.onboarded;
+      purgeTrash();
+    } catch (e) { /* keep defaults */ }
+  }
+  const WEB = !!N.isWeb;
+  function save() {
+    try { if (window.EasySync) EasySync.push(S); } catch (e) { }
+    try { N.saveState(JSON.stringify(S)); } catch (e) { }
+  }
+
+  function occurs(t, day) {
+    if (t.repeat && (t.skipDates || []).includes(day)) return false;
+    if (day === t.date) return true;
+    if (!t.repeat || day < t.date) return false;
+    const wd = parse(day).getDay();
+    if (t.repeat === 'daily') return true;
+    if (t.repeat === 'weekdays') return wd !== 0 && wd !== 6;
+    if (t.repeat === 'weekly') return wd === parse(t.date).getDay();
+    return false;
+  }
+  const isDone = (t, day) => t.repeat ? (t.doneDates || []).includes(day) : !!t.done;
+  function tasksOn(day) {
+    return S.tasks.filter((t) => occurs(t, day)).sort((a, b) => (a.time || '99:99').localeCompare(b.time || '99:99') || a.title.localeCompare(b.title));
+  }
+  function overdueBefore(day) {
+    return S.tasks.filter((t) => !t.repeat && !t.done && t.date < day && t.date >= addDays(day, -30));
+  }
+  const findTask = (id) => S.tasks.find((t) => t.id === id);
+
+  // ---------- checklists: a reminder can hold steps ----------
+  // One-off reminders keep a done flag on each step. Repeating ones keep the ticked step ids per day.
+  const stepsOf = (t) => (t && Array.isArray(t.steps) ? t.steps : []);
+  function stepDone(t, s, day) { return t.repeat ? ((t.stepDays || {})[day] || []).includes(s.id) : !!s.done; }
+  function stepCount(t, day) { const st = stepsOf(t); return { total: st.length, done: st.filter((s) => stepDone(t, s, day)).length }; }
+  /** When every step is ticked the reminder is done; unticking one makes it not done again. */
+  function syncDoneFromSteps(t, day) { const c = stepCount(t, day); if (c.total) setDone(t, day, c.done === c.total); }
+  function setStepDone(t, sid, day, done) {
+    if (t.repeat) {
+      t.stepDays = t.stepDays || {};
+      const set = new Set(t.stepDays[day] || []);
+      if (done) set.add(sid); else set.delete(sid);
+      t.stepDays[day] = [...set];
+      const old = addDays(today(), -60);
+      Object.keys(t.stepDays).forEach((k) => { if (k < old || !t.stepDays[k].length) delete t.stepDays[k]; });
+    } else {
+      const s = stepsOf(t).find((x) => x.id === sid);
+      if (s) s.done = !!done;
+    }
+    syncDoneFromSteps(t, day);
+  }
+  function addSteps(t, texts, day) {
+    const list = stepsOf(t).slice();
+    (texts || []).forEach((x) => {
+      const v = String(x == null ? '' : x).replace(/\s+/g, ' ').trim().slice(0, 140);
+      if (v && list.length < 60) list.push({ id: 's' + uid().slice(1), text: v, done: false });
+    });
+    t.steps = list;
+    if (day) syncDoneFromSteps(t, day);
+    return list;
+  }
+  const findStep = (t, sid) => stepsOf(t).find((s) => s.id === sid);
+
+  // ---------- history: deleted things wait here, then go for good ----------
+  function trashPush(entry) {
+    entry.tid = 'h' + uid().slice(1);
+    entry.at = Date.now();
+    S.trash = [entry].concat(S.trash || []).slice(0, 400);
+  }
+  function purgeTrash() {
+    const keep = Math.max(1, Number(S.settings.keepDays) || 30);
+    const cut = Date.now() - keep * 864e5;
+    S.trash = (S.trash || []).filter((e) => e && e.at >= cut);
+  }
+  function skipDay(t, day) {
+    t.skipDates = Array.from(new Set([...(t.skipDates || []), day]));
+    trashPush({ kind: 'day', taskId: t.id, title: t.title, day, time: t.time || '', steps: stepsOf(t).length });
+  }
+  function deleteStep(t, sid) {
+    const list = stepsOf(t), i = list.findIndex((s) => s.id === sid);
+    if (i < 0) return null;
+    const s = list[i];
+    t.steps = list.filter((x) => x !== s);
+    trashPush({ kind: 'step', taskId: t.id, title: t.title, step: JSON.parse(JSON.stringify(s)), index: i });
+    return s;
+  }
+  /** Puts a deleted thing back where it was. Returns a short message for the toast. */
+  function restoreTrash(tid) {
+    const e = (S.trash || []).find((x) => x.tid === tid);
+    if (!e) return '';
+    if (e.kind === 'task') {
+      const t = JSON.parse(JSON.stringify(e.task));
+      if (findTask(t.id)) t.id = uid();
+      S.tasks.push(t);
+    } else if (e.kind === 'day') {
+      const t = findTask(e.taskId);
+      if (!t) return 'Restore “' + e.title + '” first';
+      t.skipDates = (t.skipDates || []).filter((d) => d !== e.day);
+    } else if (e.kind === 'step') {
+      const t = findTask(e.taskId);
+      if (!t) return 'Restore “' + e.title + '” first';
+      const list = stepsOf(t).slice();
+      const s = Object.assign({}, e.step);
+      if (list.some((x) => x.id === s.id)) s.id = 's' + uid().slice(1);
+      list.splice(Math.min(Math.max(0, e.index || 0), list.length), 0, s);
+      t.steps = list;
+      if (!t.repeat && !s.done) t.done = false;
+    }
+    S.trash = S.trash.filter((x) => x !== e);
+    return 'Restored';
+  }
+
+  // ---------- task actions ----------
+  function addTask(f) {
+    const t = {
+      id: uid(), title: String(f.title || '').trim().slice(0, 140) || 'Reminder',
+      date: validDate(f.date) ? f.date : today(), time: normTime(f.time),
+      remind: null, repeat: ['daily', 'weekdays', 'weekly'].includes(f.repeat) ? f.repeat : null,
+      notes: String(f.notes || '').slice(0, 500), done: false, doneDates: [], skipDates: [], created: Date.now()
+    };
+    if (t.time) {
+      const r = f.remind;
+      t.remind = (r === undefined || r === null || r === '') ? Number(S.settings.defaultRemind) : (Number(r) < 0 ? null : Number(r));
+      if (isNaN(t.remind)) t.remind = Number(S.settings.defaultRemind);
+    }
+    S.tasks.push(t);
+    S.onboarded = true;
+    return t;
+  }
+  function updateTask(t, f) {
+    if (f.title !== undefined && String(f.title).trim()) t.title = String(f.title).trim().slice(0, 140);
+    if (f.date !== undefined && validDate(f.date)) t.date = f.date;
+    if (f.time !== undefined) t.time = normTime(f.time);
+    if (f.repeat !== undefined) t.repeat = ['daily', 'weekdays', 'weekly'].includes(f.repeat) ? f.repeat : null;
+    if (f.notes !== undefined) t.notes = String(f.notes || '').slice(0, 500);
+    if (f.remind !== undefined) t.remind = (f.remind === null || f.remind === '' || Number(f.remind) < 0) ? null : Number(f.remind);
+    if (!t.time) t.remind = null;
+    else if (f.time !== undefined && f.remind === undefined && t.remind == null) t.remind = Number(S.settings.defaultRemind);
+    t.doneDates = t.doneDates || []; t.skipDates = t.skipDates || [];
+  }
+  function setDone(t, day, done) {
+    if (t.repeat) {
+      const s = new Set(t.doneDates || []);
+      done ? s.add(day) : s.delete(day);
+      t.doneDates = [...s];
+    } else t.done = !!done;
+  }
+  function moveTask(t, from, to) {
+    if (!t.repeat) { t.date = to; t.done = false; return t; }
+    t.skipDates = Array.from(new Set([...(t.skipDates || []), from]));
+    return addTask({ title: t.title, date: to, time: t.time, remind: t.remind == null ? -1 : t.remind, notes: t.notes });
+  }
+  function deleteTask(t) {
+    S.tasks = S.tasks.filter((x) => x !== t);
+    trashPush({ kind: 'task', task: JSON.parse(JSON.stringify(t)) });
+  }
+
+  let undoSnap = null;
+  function snapshot() { undoSnap = JSON.stringify({ tasks: S.tasks, trash: S.trash }); }
+  function commit(msg, canUndo) {
+    save(); renderAll();
+    if (msg) toast(msg, canUndo);
+  }
+
+  // ---------- briefs ----------
+  function partOfDay() { const h = new Date().getHours(); return h < 12 ? 'morning' : h < 17 ? 'afternoon' : 'evening'; }
+  const TONES = {
+    friendly: { label: 'Friendly', say: 'warm, upbeat and encouraging, like a kind friend', close: '', evClose: '' },
+    calm: { label: 'Calm', say: 'calm, gentle and reassuring, unhurried', close: 'Take it one step at a time.', evClose: 'Rest well tonight.' },
+    energetic: { label: 'Energetic', say: 'energetic, positive and motivating, with a little excitement', close: "Let's make it a great day!", evClose: 'Great work today!' },
+    direct: { label: 'Straight to the point', say: 'brief and direct, no small talk, only the facts', close: '', evClose: '' },
+    professional: { label: 'Professional', say: 'polite and professional, like an executive assistant', close: 'Have a productive day.', evClose: 'Have a good evening.' }
+  };
+  const tone = () => TONES[S.settings.tone] ? S.settings.tone : 'friendly';
+  /** The greeting the user chose, or the default "Good morning, Joy". */
+  function greeting(k) {
+    const name = S.settings.name || '';
+    const custom = (k === 'evening' ? S.settings.greetEvening : S.settings.greetMorning) || '';
+    if (custom.trim()) return custom.trim().replace(/\{name\}/gi, name).replace(/\s+,/g, ',').replace(/,\s*$/, '');
+    if (tone() === 'direct') return 'Good ' + k + (name ? ', ' + name : '');
+    if (tone() === 'professional') return 'Good ' + k + (name ? ', ' + name : '');
+    return 'Good ' + k + (name ? ', ' + name : '');
+  }
+  function taskPhrase(t) { return t.title + (t.time ? ' at ' + fmt12(t.time) : ''); }
+  function buildBrief(kind) {
+    const B = S.settings.brief, d = today(), tmr = addDays(d, 1);
+    const k = kind === 'manual' ? partOfDay() : kind;
+    const g = greeting(k === 'afternoon' ? 'morning' : k).replace(/^Good morning/, k === 'afternoon' ? 'Good afternoon' : 'Good morning');
+    const greet = g, name = '';
+    const T = TONES[tone()];
+    const bang = tone() === 'professional' || tone() === 'direct' || tone() === 'calm' ? '.' : '!';
+    const list = tasksOn(d), open = list.filter((t) => !isDone(t, d)), done = list.filter((t) => isDone(t, d));
+    const body = [];
+    let head;
+    if (k === 'evening') {
+      head = list.length ? `${greet}${bang} You finished ${done.length} of ${list.length} today.` : `${greet}${bang} Nothing was planned for today.`;
+    } else {
+      const word = tone() === 'professional' ? (open.length === 1 ? 'item' : 'items') : (open.length === 1 ? 'thing' : 'things');
+      head = open.length ? `${greet}${bang} You have ${open.length} ${word} ${done.length ? 'left ' : ''}today.` : (list.length ? `${greet}${bang} Everything for today is done.` : `${greet}${bang} Your day is clear.`);
+    }
+    if (B.today && k !== 'evening' && open.length) {
+      const items = open.slice(0, 6).map(taskPhrase);
+      if (items.length === 1) body.push(`It's ${items[0]}.`);
+      else {
+        let s = `First, ${items[0]}.`;
+        for (let i = 1; i < items.length - 1; i++) s += ` Then ${items[i]}.`;
+        s += ` Last, ${items[items.length - 1]}.`;
+        body.push(s);
+        if (open.length > 6) body.push(`Plus ${open.length - 6} more.`);
+      }
+    }
+    if (B.steps) {
+      // read out the steps still left on each checklist
+      open.filter((t) => stepCount(t, d).total).slice(0, 3).forEach((t) => {
+        const left = stepsOf(t).filter((s) => !stepDone(t, s, d));
+        if (!left.length) return;
+        const names = left.slice(0, 3).map((s) => s.text.replace(/[.!?]+$/, ''));
+        if (left.length > 3) names.push(`${left.length - 3} more`);
+        const n = left.length + (left.length === 1 ? ' step' : ' steps');
+        body.push(k === 'evening' ? `${t.title} still has ${n} not done: ${listJoin(names)}.` : `${t.title} has ${n} left: ${listJoin(names)}.`);
+      });
+    }
+    if (B.pending) {
+      const od = overdueBefore(d).map((t) => t.title);
+      if (k === 'evening') {
+        const still = open.map((t) => t.title).concat(od);
+        if (still.length) body.push(`Still open: ${listJoin(still.slice(0, 6))}.`);
+      } else if (od.length) {
+        body.push(`You also have ${od.length} overdue: ${listJoin(od.slice(0, 5))}.`);
+      }
+    }
+    if (B.finished && done.length && k !== 'evening') body.push(`Already done: ${listJoin(done.map((t) => t.title).slice(0, 5))}.`);
+    if (B.finished && done.length && k === 'evening') body.push(`Done today: ${listJoin(done.map((t) => t.title).slice(0, 6))}.`);
+    if (B.tomorrow) {
+      const tl = tasksOn(tmr).filter((t) => !isDone(t, tmr));
+      if (tl.length) body.push(`Tomorrow you have ${tl.length} ${tl.length === 1 ? 'thing' : 'things'}, starting with ${taskPhrase(tl[0])}.`);
+      else if (k === 'evening') body.push('Tomorrow is clear so far.');
+    }
+    if (B.week) {
+      let best = null;
+      for (let i = 1; i <= 7; i++) {
+        const day = addDays(d, i), n = tasksOn(day).length;
+        if (n && (!best || n > best.n)) best = { day, n };
+      }
+      if (best) body.push(`This week, ${DOW[parse(best.day).getDay()]} is your busiest day with ${best.n} ${best.n === 1 ? 'task' : 'tasks'}.`);
+    }
+    let q = k === 'evening' ? T.evClose : T.close;
+    if (hasKey()) q = (q ? q + ' ' : '') + (tone() === 'direct' ? 'Any changes?' : k === 'evening' ? 'Want me to move anything to tomorrow?' : 'Want me to change anything?');
+    return { head, body, q, label: k === 'morning' ? 'Morning check-in' : k === 'evening' ? 'Evening check-out' : 'Afternoon brief' };
+  }
+  const briefText = (b) => [b.head, ...b.body, b.q].filter(Boolean).join(' ');
+
+  // ---------- navigation ----------
+  const BAR_LIGHT = { today: ['#e8eff8', true], calendar: ['#ffffff', true], settings: ['#f4f5f8', true], list: ['#e8eff8', true], history: ['#f4f5f8', true], talk: ['#16181d', false], ring: ['#e8eff8', true], incoming: ['#16181d', false], call: ['#16181d', false] };
+  const BAR_DARK = { today: ['#172131', false], calendar: ['#121318', false], settings: ['#121318', false], list: ['#172131', false], history: ['#121318', false], talk: ['#16181d', false], ring: ['#172131', false], incoming: ['#16181d', false], call: ['#16181d', false] };
+  let isDark = false;
+  function applyTheme() {
+    const t = S.settings.theme;
+    let sys = false; try { sys = !!N.systemDark(); } catch (e) { }
+    isDark = t === 'dark' || (t === 'system' && sys);
+    document.documentElement.classList.toggle('dark', isDark);
+    const bar = (isDark ? BAR_DARK : BAR_LIGHT)[cur] || BAR_LIGHT.today;
+    try { N.setStatusBar(bar[0], bar[1]); } catch (e) { }
+  }
+  let cur = 'today';
+  const stack = [];
+  // On a computer screen, Today and Calendar sit side by side and Talk opens as a side panel.
+  const wide = () => WEB && !!window.matchMedia && matchMedia('(min-width: 900px)').matches;
+  let base = 'today';
+  function show(name, push) {
+    if (push !== false && cur !== name && !['ring', 'incoming'].includes(cur)) stack.push(cur);
+    cur = name;
+    const OVER = ['talk', 'ring', 'incoming', 'call'];
+    if (!OVER.includes(name)) base = name;
+    const W = wide();
+    const visible = new Set([name]);
+    if (W) {
+      const under = OVER.includes(name) ? base : name;
+      if (['today', 'calendar'].includes(under)) { visible.add('today'); visible.add('calendar'); } else visible.add(under);
+    }
+    $$('.screen').forEach((s) => s.classList.toggle('on', visible.has(s.id.slice(2))));
+    document.documentElement.classList.toggle('wide', W);
+    document.documentElement.classList.toggle('pair', W && visible.has('today') && visible.has('calendar'));
+    $('#nav').classList.toggle('hide', !W && !['today', 'calendar', 'settings'].includes(name));
+    const navOn = { history: 'settings', list: 'today' }[base] || base;
+    $$('#nav button').forEach((b) => b.classList.toggle('on', b.dataset.nav === (W ? navOn : name)));
+    const bar = (isDark ? BAR_DARK : BAR_LIGHT)[name] || BAR_LIGHT.today;
+    try { N.setStatusBar(bar[0], bar[1]); } catch (e) { }
+    try { N.setScreen(name); } catch (e) { }
+    if (name === 'settings') renderSettings();
+    if (visible.has('calendar')) renderCalendar();
+    if (visible.has('today')) renderToday();
+    if (name === 'list') renderList();
+    if (name === 'history') renderHistory();
+  }
+  function goBack() { show(stack.pop() || 'today', false); }
+  function back() {
+    if ($('#sheet').classList.contains('on')) { closeEditor(); return true; }
+    if ($('#movesheet').classList.contains('on')) { closeMove(); return true; }
+    if ($('#quick').classList.contains('on')) { closeQuick(); return true; }
+    if ($('#rowmenu').classList.contains('on')) { closeRowMenu(); return true; }
+    if (cur === 'call') { endCall(); return true; }
+    if (cur === 'ring' || cur === 'incoming') return true;
+    if (cur === 'talk') { leaveTalk(); return true; }
+    if (cur === 'list' && $('#l-titleinput')) { $('#l-titleinput').blur(); return true; }
+    if (cur === 'list' || cur === 'history') { goBack(); return true; }
+    if (cur !== 'today') { stack.length = 0; show('today', false); return true; }
+    return false;
+  }
+
+  // ---------- rows ----------
+  const ICON_CHECK = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>';
+  const ICON_BELL = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 8a6 6 0 0112 0c0 7 3 9 3 9H3s3-2 3-9M10 21a2 2 0 004 0"/></svg>';
+  const ICON_MOVE = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h13M12 6l6 6-6 6"/></svg>';
+  function repeatLabel(t) {
+    if (t.repeat === 'daily') return 'Repeats daily';
+    if (t.repeat === 'weekdays') return 'Repeats weekdays';
+    if (t.repeat === 'weekly') return 'Repeats every ' + DOW[parse(t.date).getDay()].slice(0, 3);
+    return '';
+  }
+  const ICON_LIST = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18h.01"/></svg>';
+  function ringSvg(done, total) {
+    const c = 56.55, f = total ? Math.max(done ? 2 : 0, c * done / total) : 0;
+    return `<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" class="ringbg" stroke-width="3"/><circle cx="12" cy="12" r="9" fill="none" class="ringfg" stroke-width="3" stroke-linecap="round" stroke-dasharray="${f.toFixed(1)} ${c}" transform="rotate(-90 12 12)"/></svg>`;
+  }
+  function rowsHtml(list, day, nextId) {
+    return list.map((t) => {
+      const done = isDone(t, day);
+      const meta = [];
+      const sc = stepCount(t, day);
+      if (sc.total) meta.push(`<span class="mi">${ICON_LIST}${sc.done} of ${sc.total} done<span class="minibar"><i style="width:${Math.round(100 * sc.done / sc.total)}%"></i></span></span>`);
+      const rl = !done && t.time ? remindLabel(t.remind) : '';
+      if (rl) meta.push(`<span class="mi">${ICON_BELL}${esc(rl)}</span>`);
+      if (repeatLabel(t)) meta.push(`<span class="mi">${esc(repeatLabel(t))}</span>`);
+      if (t.notes) meta.push(`<span class="mi">${esc(t.notes.length > 40 ? t.notes.slice(0, 40) + '…' : t.notes)}</span>`);
+      return `<div class="row${done ? ' done' : ''}${t.id === nextId ? ' next' : ''}">
+        <button class="tm${t.time ? '' : ' any'}" data-time="${esc(t.id)}" data-day="${day}" aria-label="Change time for ${esc(t.title)}">${t.time ? esc(fmt12full(t.time)) : 'Any time'}</button>
+        <button class="chk" data-done="${esc(t.id)}" data-day="${day}" aria-label="${done ? 'Mark not done' : 'Mark done'}: ${esc(t.title)}">${!done && sc.total ? `<span class="ringwrap">${ringSvg(sc.done, sc.total)}</span>` : `<span>${done ? ICON_CHECK : ''}</span>`}</button>
+        <button class="tibtn" data-edit="${esc(t.id)}" data-day="${day}" aria-label="Open ${esc(t.title)}${sc.total ? ', ' + sc.done + ' of ' + sc.total + ' steps done' : ''}"><span class="ti">${esc(t.title)}</span>${meta.length ? `<span class="meta">${meta.join('<span aria-hidden="true">·</span>')}</span>` : ''}</button>
+        ${done ? '<span></span>' : `<button class="mv" data-move="${esc(t.id)}" data-day="${day}" aria-label="Move ${esc(t.title)} to the next day">${ICON_MOVE}</button>`}
+      </div>`;
+    }).join('');
+  }
+
+  // ---------- today ----------
+  function nextTask(list, day) {
+    const open = list.filter((t) => !isDone(t, day));
+    const n = nowMins();
+    return open.find((t) => t.time && minsOf(t.time) >= n - 5) || null;
+  }
+  function renderToday() {
+    const d = today(), now = new Date();
+    const list = tasksOn(d), open = list.filter((t) => !isDone(t, d));
+    const pd = partOfDay();
+    $('#t-hello').textContent = pd === 'afternoon' ? greeting('morning').replace(/^Good morning/, 'Good afternoon') : greeting(pd);
+    $('#t-date').innerHTML = esc(DOW[now.getDay()]) + ',<br>' + now.getDate() + ' ' + esc(MON[now.getMonth()]);
+    $('#t-left').textContent = open.length;
+    $('#t-of').textContent = list.length ? 'of ' + list.length + ' left' : 'tasks today';
+    $('#t-brieflbl').textContent = partOfDay().replace(/^./, (c) => c.toUpperCase()) + ' brief';
+    const nx = nextTask(list, d);
+    let summary;
+    if (!list.length) summary = 'Nothing planned yet. Tap the mic and tell me what you need to do.';
+    else if (!open.length) summary = 'Everything for today is done. Nice work.';
+    else {
+      const first = nx || open[0];
+      summary = `${open.length} left today. Next: ${first.title}${first.time ? ' at ' + fmt12(first.time) : ''}.`;
+      const od = overdueBefore(d).length;
+      if (od) summary += ` ${od} overdue from earlier.`;
+    }
+    $('#t-brief').textContent = summary;
+    if (nx) {
+      const diff = minsOf(nx.time) - nowMins();
+      $('#t-next').textContent = diff <= 0 ? 'Next is now' : diff < 60 ? `Next in ${diff} min` : diff < 180 ? `Next in ${Math.round(diff / 60)} hr` : `Next at ${fmt12(nx.time)}`;
+    } else $('#t-next').textContent = '';
+    $('#t-list').innerHTML = list.length ? rowsHtml(list, d, nx && nx.id) :
+      `<div class="empty"><b>${S.onboarded ? 'A clear day' : 'Welcome to Easy AI'}</b>Tap the mic and say something like “Remind me to call Mum at 4pm”, or add a reminder below.</div>`;
+    renderSetupCard();
+  }
+
+  let perms = {};
+  function readPerms() { try { perms = JSON.parse(N.permissions() || '{}'); } catch (e) { perms = {}; } return perms; }
+  function renderSetupCard() {
+    readPerms();
+    const missing = ['notifications', 'exactAlarm', 'fullScreen'].filter((k) => perms[k] === false);
+    $('#t-setup').innerHTML = missing.length ? `<div class="setup"><div><b>Let Easy AI ring you</b><span>${missing.length === 1 ? 'One setting needs' : missing.length + ' settings need'} turning on so alarms can ring.</span></div><button class="go" id="t-fix">Set up</button></div>` : '';
+  }
+
+  // ---------- calendar ----------
+  let selDay = today(), viewMonth = new Date();
+  viewMonth.setDate(1);
+  let calYear = false;
+  function openCount(k) { return tasksOn(k).filter((t) => !isDone(t, k)).length; }
+  function renderYear() {
+    const y = viewMonth.getFullYear(), td = today(), now = new Date();
+    $('#c-month').innerHTML = y + ' ' + '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+    $('#c-month').setAttribute('aria-label', 'Back to month view');
+    let h = '';
+    for (let m = 0; m < 12; m++) {
+      const first = new Date(y, m, 1), days = new Date(y, m + 1, 0).getDate();
+      let cells = '', total = 0;
+      for (let i = 0; i < first.getDay(); i++) cells += '<i class="x"></i>';
+      for (let d = 1; d <= days; d++) {
+        const k = y + '-' + pad(m + 1) + '-' + pad(d), n = openCount(k);
+        total += n;
+        cells += `<i class="${[n >= 3 ? 't3' : n === 2 ? 't2' : n === 1 ? 't1' : '', k === td ? 'td' : ''].filter(Boolean).join(' ')}"></i>`;
+      }
+      const isNow = y === now.getFullYear() && m === now.getMonth();
+      h += `<button class="mini${isNow ? ' now' : ''}" data-month="${y}-${m}" aria-label="${MON[m]} ${y}, ${total} reminders"><b>${MON[m].slice(0, 3)}</b><div class="mg">${cells}</div><span>${total ? total + (total === 1 ? ' reminder' : ' reminders') : '—'}</span></button>`;
+    }
+    $('#c-year').innerHTML = h;
+  }
+  function renderCalendar() {
+    const nowD = new Date();
+    const away = calYear || selDay !== today() || viewMonth.getFullYear() !== nowD.getFullYear() || viewMonth.getMonth() !== nowD.getMonth();
+    $('#c-today').classList.toggle('hide', !away);
+    $('#c-grid').classList.toggle('hide', calYear);
+    $('#c-plan').classList.toggle('hide', calYear);
+    $('#c-year').classList.toggle('hide', !calYear);
+    if (calYear) { renderYear(); return; }
+    const y = viewMonth.getFullYear(), m = viewMonth.getMonth(), td = today();
+    $('#c-month').innerHTML = esc(MON[m]) + ' ' + y + ' ' + '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+    $('#c-month').setAttribute('aria-label', 'Show the whole year');
+    const first = new Date(y, m, 1), start = new Date(first);
+    start.setDate(1 - first.getDay());
+    const last = new Date(y, m + 1, 0);
+    const cells = Math.ceil((first.getDay() + last.getDate()) / 7) * 7;
+    let g = ['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((c) => `<span class="dow">${c}</span>`).join('');
+    for (let i = 0; i < cells; i++) {
+      const dt = new Date(start); dt.setDate(start.getDate() + i);
+      const k = ymd(dt);
+      const n = openCount(k);
+      const cls = ['day', dt.getMonth() !== m ? 'out' : '', k === td ? 'today' : '', k === selDay ? 'sel' : ''].filter(Boolean).join(' ');
+      const mark = n >= 2 ? `<b class="cnt">${n}</b>` : n === 1 ? '<i></i>' : '';
+      g += `<button class="${cls}" data-pick="${k}" aria-label="${dt.toDateString()}${n ? ', ' + n + (n === 1 ? ' reminder' : ' reminders') : ''}">${dt.getDate()}${mark}</button>`;
+    }
+    $('#c-grid').innerHTML = g;
+    const sd = parse(selDay);
+    $('#c-dayname').textContent = (selDay === td ? 'Today' : selDay === addDays(td, 1) ? 'Tomorrow' : DOW[sd.getDay()]) + "'s plan";
+    $('#c-daydate').textContent = sd.getDate() + ' ' + MON[sd.getMonth()];
+    const list = tasksOn(selDay);
+    $('#c-list').innerHTML = list.length ? rowsHtml(list, selDay, null) : '<div class="empty">Nothing planned for this day.</div>';
+    // computer: today is already beside the calendar, so don't show it twice
+    const pairToday = document.documentElement.classList.contains('pair') && selDay === td;
+    $('#c-plan').classList.toggle('pairtoday', pairToday);
+    if (pairToday) {
+      $('#c-dayname').textContent = 'Pick a day';
+      $('#c-daydate').textContent = '';
+      $('#c-list').innerHTML = '<div class="empty">Click any date to see its plan here. Today is on the left.</div>';
+    }
+  }
+
+  // ---------- settings ----------
+
+  const CHIMES = [['chime_soft_glass', 'Soft Glass · calm'], ['chime_velvet', 'Velvet · calm'], ['chime_singing_bowl', 'Singing Bowl · calm'], ['chime_morning_dew', 'Morning Dew · bright'], ['chime_bright_steps', 'Bright Steps · energetic'], ['chime_sparkle', 'Sparkle · energetic'], ['default', 'Phone alarm sound']];
+  const RINGS = [['ring_sunrise', 'Sunrise · calm'], ['ring_velvet', 'Velvet · calm'], ['ring_zen', 'Zen · calm'], ['ring_lagoon', 'Lagoon · easy'], ['ring_lift', 'Lift · energetic'], ['default', 'Phone ringtone']];
+  const PLAY = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13a1 1 0 001.5.86l10.4-6.5a1 1 0 000-1.72L9.5 4.64A1 1 0 008 5.5z"/></svg>';
+  const soundRow = (id, label, list, val) => `<div class="sr col"><div class="n">${label}</div><div class="soundrow"><select class="pick wide" id="${id}" aria-label="${label}">${list.map(([k, l]) => `<option value="${k}"${k === val ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select><button class="playbtn" data-play="${id}" aria-label="Play ${label}">${PLAY}</button></div></div>`;
+  const tog = (id, on, label) => `<button class="tog${on ? ' on' : ''}" role="switch" aria-checked="${on}" aria-label="${esc(label)}" data-tog="${id}"></button>`;
+  function renderSettings() {
+    readPerms();
+    const s = S.settings, B = s.brief;
+    const key = hasKey();
+    let hint = ''; try { hint = N.apiKeyHint(); } catch (e) { }
+    const permRows = [
+      ['notifications', 'Notifications', 'Needed for every alarm and brief'],
+      ['exactAlarm', 'Alarms on time', 'Rings at the exact minute'],
+      ['fullScreen', 'Full-screen alarms', 'Wakes the screen like a call'],
+      ['battery', 'Run in background', 'Stops the phone from blocking alarms'],
+      ['mic', 'Microphone', 'So you can talk to Easy AI']
+    ].filter(([k]) => perms[k] !== undefined);
+    const permHtml = permRows.length ? `<section class="sec" id="perm-sec"><h2>Ringing setup</h2><div class="box">${permRows.map(([k, n, d]) =>
+      `<div class="sr"><div><div class="n">${n}</div><div class="d">${d}</div></div><button class="tog${perms[k] ? ' on' : ''}" role="switch" aria-checked="${!!perms[k]}" aria-label="${n}" data-fix="${k}"></button></div>`).join('')}</div>
+      <div class="box btnrow"><button class="btn ghost" data-test="reminder">Test a reminder</button><button class="btn ghost" data-test="brief">Test a brief call</button></div>
+      <p class="note">${WEB ? 'Reminders ring on this computer while Easy AI is open in a window or tab. A test rings in about 5 seconds.' : "Each switch opens your phone's setting, where you can turn it on or off. A test rings in about 5 seconds; lock your phone to see it wake up."}</p></section>` : '';
+    const remindOpts = [[0, 'At the time'], [5, '5 min before'], [10, '10 min before'], [15, '15 min before'], [30, '30 min before'], [60, '1 hour before']]
+      .map(([v, l]) => `<option value="${v}"${Number(s.defaultRemind) === v ? ' selected' : ''}>${l}</option>`).join('');
+    const permMissing = permRows.some(([k]) => !perms[k] && k !== 'battery');
+    purgeTrash();
+    const nTrash = (S.trash || []).length;
+    const keepOpts = [[7, '7 days'], [30, '30 days'], [90, '90 days']].map(([v, l]) => `<option value="${v}"${Number(s.keepDays) === v ? ' selected' : ''}>${l}</option>`).join('');
+    const CHEV = '<svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
+    const historyHtml = `<section class="sec"><h2>History</h2><div class="box">
+        <button class="sr link" id="st-history"><div><div class="n">Deleted items</div><div class="d">Reminders, checklists and steps you deleted</div></div><span class="endbits">${nTrash ? `<span class="badge">${nTrash}</span>` : ''}${CHEV}</span></button>
+        <div class="sr"><span class="n">Keep deleted items for</span><select class="pick" id="st-keep" aria-label="Keep deleted items for">${keepOpts}</select></div>
+      </div></section>`;
+    $('#set-body').innerHTML = `
+      ${syncSection()}
+      ${installSection()}
+      ${permMissing ? permHtml : ''}
+      <section class="sec"><h2>Daily briefs</h2><div class="box">
+        <div class="sr"><div><div class="n">Morning check-in</div><div class="d">Rings and reads your day</div></div><div style="display:flex;gap:10px;align-items:center"><input class="tinput" type="time" id="st-morning" value="${esc(s.morning)}" aria-label="Morning check-in time">${tog('morningOn', s.morningOn, 'Morning check-in')}</div></div>
+        <div class="sr"><div><div class="n">Evening check-out</div><div class="d">What's done, what's tomorrow</div></div><div style="display:flex;gap:10px;align-items:center"><input class="tinput" type="time" id="st-evening" value="${esc(s.evening)}" aria-label="Evening check-out time">${tog('eveningOn', s.eveningOn, 'Evening check-out')}</div></div>
+      </div></section>
+      <section class="sec"><h2>What's in my brief</h2><div class="box">
+        ${[['today', "Today's tasks", "Times and what's next"], ['steps', 'Unfinished checklist steps', 'Reads the steps still left on each list'], ['pending', 'Pending and overdue', 'Anything not done yet'], ['tomorrow', "Tomorrow's first task", 'A heads-up for tomorrow'], ['finished', 'What I finished', 'Done tasks so far today'], ['week', 'The week ahead', 'Busy days coming up']]
+          .map(([k, n, d]) => `<div class="sr"><div><div class="n">${n}</div><div class="d">${d}</div></div>${tog('brief.' + k, B[k], n)}</div>`).join('')}
+      </div><p class="note">Used for the Brief me button and both daily check-ins.</p></section>
+      <section class="sec"><h2>Alarms</h2><div class="box">
+        <div class="sr"><span class="n">Default warning</span><select class="pick" id="st-remind" aria-label="Default warning">${remindOpts}</select></div>
+        ${WEB ? '' : `<div class="sr"><div><div class="n">Ring even on silent</div><div class="d">Uses the alarm volume</div></div>${tog('ringSilent', s.ringSilent, 'Ring even on silent')}</div>`}
+      </div></section>
+      <section class="sec"><h2>Sounds</h2><div class="box">
+        ${soundRow('st-chime', 'Reminder chime', CHIMES, s.chime)}
+        ${soundRow('st-ring', 'Brief call ringtone', RINGS, s.ringtone)}
+      </div><p class="note">Original sounds made for Easy AI. They play at alarm volume when "Ring even on silent" is on.</p></section>
+      ${historyHtml}
+      <section class="sec"><h2>Personalise</h2><div class="box">
+        <div class="sr col"><div class="n">Morning greeting</div><input class="field" id="st-gm" maxlength="60" value="${esc(s.greetMorning)}" placeholder="${esc('Good morning' + (s.name ? ', ' + s.name : ''))}"></div>
+        <div class="sr col"><div class="n">Evening greeting</div><input class="field" id="st-ge" maxlength="60" value="${esc(s.greetEvening)}" placeholder="${esc('Good evening' + (s.name ? ', ' + s.name : ''))}"></div>
+        <div class="sr col"><div class="n">How Easy AI talks</div><div class="tones">${Object.entries(TONES).map(([k, v]) => `<button class="tone${tone() === k ? ' on' : ''}" data-tone="${k}">${esc(v.label)}</button>`).join('')}</div></div>
+      </div><p class="note">Write {name} in a greeting to include your name.</p></section>
+      <section class="sec"><h2>Voice</h2><div class="box" id="voicebox">${voiceHtml()}</div></section>
+      <section class="sec"><h2>Appearance</h2><div class="box"><div class="sr col"><div class="n">Theme</div><div class="tones">${[['light', 'Light'], ['dark', 'Dark'], ['system', 'Match phone']].map(([k, l]) => `<button class="tone${s.theme === k ? ' on' : ''}" data-theme="${k}">${l}</button>`).join('')}</div></div></div></section>
+      <section class="sec"><h2>Assistant</h2><div class="box keybox">
+        <label for="st-key">Claude API key</label>
+        <div class="keyrow"><input id="st-key" type="password" placeholder="${key ? esc(hint) : 'sk-ant-…'}" autocomplete="off" spellcheck="false"><button class="btn" id="st-keysave">Save</button></div>
+        <span class="status ${key ? 'ok' : 'bad'}" id="st-keystat">${key ? 'Key saved' : 'Not set. Get a key at platform.claude.com'}</span>
+        ${key ? '<button class="btn ghost" id="st-test">Test connection</button>' : ''}
+      </div>
+      <div class="box">
+        ${WEB ? '' : `<div class="sr"><div><div class="n">Talk from the lock screen</div><div class="d">The power button opens Easy AI Talk without unlocking. Anyone holding your phone could hear your plan.</div></div>${tog('talkLocked', s.talkLocked, 'Talk from the lock screen')}</div>`}
+        <div class="sr"><div><div class="n">Voice replies</div><div class="d">Easy AI talks back out loud</div></div>${tog('voiceReplies', s.voiceReplies, 'Voice replies')}</div>
+        <div class="sr"><div><div class="n">Your name</div><div class="d">Used in greetings</div></div><input class="tinput" id="st-name" value="${esc(s.name)}" placeholder="Name" maxlength="30" style="width:120px;color:var(--ink)" aria-label="Your name"></div>
+      </div></section>
+      ${permMissing ? '' : permHtml}
+      <p class="note" style="text-align:center">Easy AI keeps your tasks on this phone. Only what you say to the assistant is sent to Claude.</p>`;
+  }
+
+  // ---------- sync ----------
+  function syncInfo() { try { return window.EasySync ? EasySync.info() : { available: false }; } catch (e) { return { available: false }; } }
+  let installEvt = null;
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; if (cur === 'settings') renderSettings(); });
+  function installSection() {
+    if (!WEB || !installEvt) return '';
+    return '<section class="sec"><h2>Install</h2><div class="box"><div class="sr"><div><div class="n">Install Easy AI on this computer</div><div class="d">Opens in its own window, like a normal app</div></div><button class="btn" id="w-install">Install</button></div></div></section>';
+  }
+  function syncSection() {
+    const i = syncInfo();
+    if (!i.available) return '';
+    return `<section class="sec"><h2>Sync</h2><div class="box" id="syncbox">${syncBox()}</div><p class="note">${WEB ? 'Sign in with the same email as on your phone.' : 'Sign in with the same email on your computer to see the same plan there.'}</p></section>`;
+  }
+  function syncBox() {
+    const i = syncInfo();
+    if (i.signedIn) {
+      const st = i.status === 'synced' ? '<span class="status ok">Synced</span>' : i.status === 'error' ? `<span class="status bad">Not syncing: ${esc(i.error).slice(0, 120)}</span>` : '<span class="status">Syncing…</span>';
+      return `<div class="sr"><div><div class="n">${esc(i.email)}</div><div class="d">${st}</div></div><button class="btn ghost" id="sy-out">Sign out</button></div>`;
+    }
+    return `<div class="keybox">
+      <label for="sy-email">Sync with your ${WEB ? 'phone' : 'computer'}</label>
+      <input class="field" id="sy-email" type="email" placeholder="Email" autocomplete="email">
+      <input class="field" id="sy-pw" type="password" placeholder="Password" autocomplete="current-password">
+      <div class="btnrow" style="padding:0"><button class="btn" id="sy-in">Sign in</button><button class="btn ghost" id="sy-up">Create account</button></div>
+      <button class="linkbtn" id="sy-reset" style="align-self:flex-start;padding:0">Forgot password?</button>
+      <span class="status" id="sy-msg"></span>
+    </div>`;
+  }
+  function syncRefresh() {
+    if (cur === 'settings' && $('#syncbox')) {
+      const focused = document.activeElement && /^sy-/.test(document.activeElement.id);
+      if (!focused || syncInfo().signedIn) $('#syncbox').innerHTML = syncBox();
+    }
+    const w = $('#welcome');
+    if (w && syncInfo().signedIn) w.classList.remove('on');
+  }
+  async function syncAction(kind, emailSel, pwSel, msgSel) {
+    const email = ($(emailSel) || {}).value || '', pw = ($(pwSel) || {}).value || '', msg = $(msgSel);
+    if (!email.trim()) { if (msg) msg.textContent = 'Type your email.'; return; }
+    if (kind !== 'reset' && pw.length < 6) { if (msg) msg.textContent = 'Use a password of at least 6 characters.'; return; }
+    if (msg) { msg.className = 'status'; msg.textContent = kind === 'up' ? 'Creating your account…' : kind === 'reset' ? 'Sending…' : 'Signing in…'; }
+    try {
+      if (kind === 'in') await EasySync.signIn(email, pw);
+      else if (kind === 'up') await EasySync.signUp(email, pw);
+      else { await EasySync.reset(email); if (msg) { msg.className = 'status ok'; msg.textContent = 'Check your email for a reset link.'; } return; }
+      toast('Signed in. Syncing your plan');
+    } catch (e) {
+      if (msg) { msg.className = 'status bad'; msg.textContent = EasySync.message(e); }
+    }
+  }
+
+  // ---------- voices ----------
+  let voiceInfo = null;
+  function readVoices() { try { voiceInfo = JSON.parse(N.voiceList() || 'null'); } catch (e) { voiceInfo = null; } return voiceInfo; }
+  function voiceHtml() {
+    const v = S.settings.voice;
+    const info = readVoices();
+    if (!info || !info.voices || !info.voices.length) return '<div class="sr"><div><div class="n">Voices are loading…</div><div class="d">If this stays empty, install “Speech Services by Google” from the Play Store.</div></div></div>';
+    const engines = (info.engines || []).length > 1 ? `<div class="sr"><span class="n">Voice engine</span><select class="pick" id="st-engine">${info.engines.map((e) => `<option value="${esc(e.name)}"${e.name === info.engine ? ' selected' : ''}>${esc(e.label)}</option>`).join('')}</select></div>` : '';
+    const cur = info.current || v.name;
+    return `${engines}
+      <div class="sr col"><div class="n">Voice</div><select class="pick wide" id="st-voice">${info.voices.map((x) => `<option value="${esc(x.name)}"${x.name === cur ? ' selected' : ''}>${esc(x.label)}</option>`).join('')}</select></div>
+      <div class="sr col"><div class="n">Speed <span class="d" id="st-ratev">${Number(v.rate).toFixed(2)}×</span></div><input type="range" class="slider" id="st-rate" min="0.7" max="1.3" step="0.05" value="${v.rate}"></div>
+      <div class="sr col"><div class="n">Pitch <span class="d" id="st-pitchv">${Number(v.pitch).toFixed(2)}</span></div><input type="range" class="slider" id="st-pitch" min="0.8" max="1.2" step="0.05" value="${v.pitch}"></div>
+      <div class="btnrow"><button class="btn ghost" id="st-preview">Play a sample</button><button class="btn ghost" id="st-voicereset">Reset to default</button></div>`;
+  }
+  function applyVoice(preview) {
+    try { N.setVoice(JSON.stringify(S.settings.voice)); } catch (e) { }
+    save();
+    if (preview) previewVoice();
+  }
+  function previewVoice() {
+    const b = buildBrief('manual');
+    stopSpeaking();
+    setTimeout(() => speak(b.head + ' ' + (b.body[0] || "I'll keep your day on track.")), 200);
+  }
+
+  // ---------- editor ----------
+  let editing = null;
+  function openEditor(t, day, mode) {
+    editing = t ? { id: t.id, day } : null;
+    $('#sheet').classList.toggle('timeonly', mode === 'time');
+    $('#e-title').textContent = mode === 'time' ? t.title : t ? 'Edit reminder' : 'New reminder';
+    $('#e-what').value = t ? t.title : '';
+    $('#e-date').value = t ? (t.repeat ? t.date : t.date) : (day || today());
+    dayText();
+    $('#e-time').value = t ? (t.time || '') : '';
+    $('#e-remind').value = t ? (t.remind == null ? (t.time ? '' : String(S.settings.defaultRemind)) : String(t.remind)) : String(S.settings.defaultRemind);
+    if ($('#e-remind').selectedIndex < 0) $('#e-remind').value = '10';
+    $('#e-repeat').value = t ? (t.repeat || '') : '';
+    chipText();
+    $('#e-err').textContent = '';
+    $('#e-delete').classList.toggle('hide', !t);
+    $('#toast').classList.remove('on');
+    $('#sheet').classList.add('on');
+    $('#e-timebox').insertBefore($('.wheels'), $('#e-notime'));
+    setTimeOn(!(t && !t.time));
+    setWheelTime(t && t.time ? t.time : nextHour());
+  }
+
+  // ---------- tiny add bar ----------
+  let quick = null;
+  function qWheelOn() { return !$('#q-wheelslot').classList.contains('hide'); }
+  function qText() {
+    if (!quick) return;
+    const t = quick.timeOn ? (qWheelOn() ? wheelTime() : quick.time) : '';
+    $('#q-time').textContent = t ? fmt12full(t).toUpperCase().replace(/(AM|PM)$/, ' $1') : 'Any time';
+    $('#q-time').classList.toggle('on', qWheelOn());
+    $('#q-daytxt').textContent = friendlyDay($('#q-date').value || today()).replace(/, \d+ \w+( \d{4})?$/, (m) => (/^(Today|Tomorrow|Yesterday)/.test(friendlyDay($('#q-date').value || today())) ? '' : m));
+    const r = $('#q-remind'), p = $('#q-repeat');
+    $('#q-remtxt').textContent = r.options[r.selectedIndex] ? r.options[r.selectedIndex].text : 'Alarm 10 min before';
+    $('#q-reptxt').textContent = p.options[p.selectedIndex] ? p.options[p.selectedIndex].text : "Doesn't repeat";
+    $('#q-remind').parentElement.classList.toggle('hide', !quick.timeOn);
+    $('#q-notime').classList.toggle('hide', !quick.timeOn);
+  }
+  function qWheel(on) {
+    const slot = $('#q-wheelslot');
+    if (on) {
+      slot.appendChild($('.wheels'));
+      slot.classList.remove('hide');
+      setWheelTime(quick.time);
+      $('#q-what').blur();
+    } else {
+      if (qWheelOn()) quick.time = wheelTime();
+      slot.classList.add('hide');
+    }
+    qText();
+  }
+  function openQuick(day, task, wheel) {
+    closeEditor();
+    quick = { id: task ? task.id : null, timeOn: task ? !!task.time : true, time: task && task.time ? task.time : nextHour() };
+    $('#q-what').value = task ? task.title : '';
+    $('#q-date').value = task ? task.date : (day || today());
+    $('#q-remind').value = task ? (task.remind == null ? (task.time ? '' : String(S.settings.defaultRemind)) : String(task.remind)) : String(S.settings.defaultRemind);
+    if ($('#q-remind').selectedIndex < 0) $('#q-remind').value = '10';
+    $('#q-repeat').value = task ? (task.repeat || '') : '';
+    $('#q-more').classList.add('hide');
+    $('#q-chev').classList.remove('open');
+    $('#q-chev').setAttribute('aria-expanded', 'false');
+    $('#toast').classList.remove('on');
+    $('#quick').classList.add('on');
+    $('#q-wheelslot').classList.add('hide');
+    if (wheel) { quick.timeOn = true; qWheel(true); } else { qText(); setTimeout(() => $('#q-what').focus(), 60); }
+  }
+  function closeQuick() { $('#quick').classList.remove('on'); $('#q-what').blur(); quick = null; }
+  function saveQuick() {
+    if (!quick) return;
+    const title = $('#q-what').value.trim();
+    if (!title) { $('#q-what').focus(); $('#q-what').placeholder = 'Type what to remember'; return; }
+    const time = quick.timeOn ? (qWheelOn() ? wheelTime() : quick.time) : '';
+    const rv = $('#q-remind').value;
+    const f = { title, date: $('#q-date').value || today(), time, remind: time ? (rv === '' ? -1 : Number(rv)) : null, repeat: $('#q-repeat').value || null };
+    snapshot();
+    let t = quick.id && findTask(quick.id);
+    const editingOne = !!t;
+    if (t) updateTask(t, f); else t = addTask(f);
+    closeQuick();
+    commit(editingOne ? 'Updated' : 'Saved', editingOne);
+  }
+  // ---------- swipe left/right: anywhere in the reminders area changes day, on the month grid changes month ----------
+  let swipeState = null, suppressClick = false;
+  document.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('input,select,textarea,.wheel,#quick,#sheet,#movesheet,#rowmenu')) { swipeState = null; return; }
+    const month = e.target.closest('#c-grid,#c-year,.calhead');
+    const list = month ? null : e.target.closest('#s-today .plan,#c-plan');
+    const zone = month ? (calYear ? $('#c-year') : $('#c-grid')) : list;
+    swipeState = zone ? { list: zone, month: !!month, x: e.clientX, y: e.clientY, dx: 0, active: false, id: e.pointerId } : null;
+  }, true);
+  document.addEventListener('pointermove', (e) => {
+    const st = swipeState;
+    if (!st || e.pointerId !== st.id) return;
+    const dx = e.clientX - st.x, dy = e.clientY - st.y;
+    if (!st.active) {
+      if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.5) { st.active = true; clearTimeout(pressTimer); st.list.style.transition = 'none'; }
+      else { if (Math.abs(dx) > 10 || Math.abs(dy) > 10) clearTimeout(pressTimer); if (Math.abs(dy) > 14) swipeState = null; return; }
+    }
+    st.dx = dx;
+    st.list.style.transform = `translateX(${dx * 0.6}px)`;
+    st.list.style.opacity = String(Math.max(0.35, 1 - Math.abs(dx) / 500));
+  }, true);
+  function endSwipe() {
+    const st = swipeState;
+    swipeState = null;
+    if (!st || !st.active) return;
+    suppressClick = true;
+    setTimeout(() => { suppressClick = false; }, 350);
+    const go = Math.abs(st.dx) > 60 ? (st.dx < 0 ? 1 : -1) : 0;
+    st.list.style.transition = 'transform .16s ease, opacity .16s ease';
+    if (!go) { st.list.style.transform = ''; st.list.style.opacity = ''; return; }
+    st.list.style.transform = `translateX(${go > 0 ? -60 : 60}px)`;
+    st.list.style.opacity = '0';
+    if (st.month) {
+      // next or previous month (or year, in the year view)
+      setTimeout(() => {
+        viewMonth = calYear ? new Date(viewMonth.getFullYear() + go, viewMonth.getMonth(), 1) : new Date(viewMonth.getFullYear(), viewMonth.getMonth() + go, 1);
+        renderCalendar();
+        const el = calYear ? $('#c-year') : $('#c-grid');
+        el.style.transition = 'none';
+        el.style.transform = `translateX(${go > 0 ? 60 : -60}px)`;
+        el.style.opacity = '0';
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          el.style.transition = 'transform .18s ease, opacity .18s ease';
+          el.style.transform = '';
+          el.style.opacity = '';
+        }));
+      }, 150);
+      return;
+    }
+    setTimeout(() => {
+      const base = cur === 'today' ? today() : selDay;
+      selDay = addDays(base, go);
+      const p = parse(selDay);
+      viewMonth = new Date(p.getFullYear(), p.getMonth(), 1);
+      calYear = false;
+      if (cur !== 'calendar') { stack.length = 0; show('calendar', false); } else renderCalendar();
+      const list = $('#c-plan');
+      if (st.list !== list) { st.list.style.transition = 'none'; st.list.style.transform = ''; st.list.style.opacity = ''; }
+      list.style.transition = 'none';
+      list.style.transform = `translateX(${go > 0 ? 60 : -60}px)`;
+      list.style.opacity = '0';
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        list.style.transition = 'transform .18s ease, opacity .18s ease';
+        list.style.transform = '';
+        list.style.opacity = '';
+      }));
+    }, 150);
+  }
+  document.addEventListener('pointerup', endSwipe, true);
+  document.addEventListener('pointercancel', endSwipe, true);
+  document.addEventListener('click', (e) => { if (suppressClick) { e.stopPropagation(); e.preventDefault(); } }, true);
+
+  // ---------- long-press a reminder: delete or edit ----------
+  let menuFor = null;
+  function openRowMenu(t, day) {
+    menuFor = { id: t.id, day };
+    $('#r-mtitle').textContent = t.title;
+    $('#r-delete').textContent = t.repeat ? 'Delete this day only' : 'Delete';
+    $('#r-deleteall').classList.toggle('hide', !t.repeat);
+    $('#toast').classList.remove('on');
+    $('#rowmenu').classList.add('on');
+  }
+  function closeRowMenu() { $('#rowmenu').classList.remove('on'); menuFor = null; }
+  function deleteFromMenu(all) {
+    const t = menuFor && findTask(menuFor.id), day = menuFor && menuFor.day;
+    closeRowMenu();
+    if (!t) return;
+    snapshot();
+    if (t.repeat && !all) { skipDay(t, day); commit('Removed for this day · in History', true); }
+    else { deleteTask(t); commit('Deleted · in History', true); }
+    if (cur === 'list') goBack();
+  }
+  function closeEditor() { $('#sheet').classList.remove('on'); editing = null; }
+
+  // digital time wheels: hour, minutes, AM/PM
+  const ITEM = 50;
+  let wheelMins = [], timeOn = true;
+  function fillWheel(el, items) {
+    el.innerHTML = '<div class="pad"></div>' + items.map((v, i) => `<div class="it" data-i="${i}">${v}</div>`).join('') + '<div class="pad"></div>';
+  }
+  function wheelIndex(el) { return Math.max(0, Math.min(el.querySelectorAll('.it').length - 1, Math.round(el.scrollTop / ITEM))); }
+  function markWheel(el) { const i = wheelIndex(el); el.querySelectorAll('.it').forEach((x, j) => x.classList.toggle('on', j === i)); }
+  function setWheel(el, i, smooth) { el.scrollTo({ top: i * ITEM, behavior: smooth ? 'smooth' : 'auto' }); markWheel(el); }
+  ['#w-h', '#w-m', '#w-ap'].forEach((sel) => {
+    const el = $(sel);
+    let t = null;
+    el.addEventListener('scroll', () => { markWheel(el); clearTimeout(t); t = setTimeout(() => { setWheel(el, wheelIndex(el), true); if (quick && qWheelOn()) qText(); }, 140); });
+    el.addEventListener('click', (e) => { const it = e.target.closest('.it'); if (it) setWheel(el, Number(it.dataset.i), true); });
+  });
+  function setWheelTime(hhmm) {
+    let [h, m] = hhmm.split(':').map(Number);
+    wheelMins = Array.from({ length: 12 }, (_, i) => i * 5);
+    if (!wheelMins.includes(m)) { wheelMins.push(m); wheelMins.sort((a, b) => a - b); }
+    fillWheel($('#w-h'), Array.from({ length: 12 }, (_, i) => String(i + 1)));
+    fillWheel($('#w-m'), wheelMins.map(pad));
+    fillWheel($('#w-ap'), ['AM', 'PM']);
+    requestAnimationFrame(() => {
+      setWheel($('#w-h'), ((h % 12) || 12) - 1);
+      setWheel($('#w-m'), wheelMins.indexOf(m));
+      setWheel($('#w-ap'), h < 12 ? 0 : 1);
+    });
+  }
+  function wheelTime() {
+    const h12 = wheelIndex($('#w-h')) + 1, m = wheelMins[wheelIndex($('#w-m'))] || 0, pm = wheelIndex($('#w-ap')) === 1;
+    const h = (h12 % 12) + (pm ? 12 : 0);
+    return pad(h) + ':' + pad(m);
+  }
+  function setTimeOn(on) {
+    timeOn = on;
+    $('#e-timebox').classList.toggle('hide', !on);
+    $('#e-anytime').classList.toggle('hide', on);
+    $('#e-remindchip').classList.toggle('hide', !on);
+  }
+  function chipText() {
+    const r = $('#e-remind'), p = $('#e-repeat');
+    $('#e-remindtxt').textContent = r.options[r.selectedIndex] ? r.options[r.selectedIndex].text : '10 min before';
+    $('#e-repeattxt').textContent = p.options[p.selectedIndex] ? p.options[p.selectedIndex].text : "Doesn't repeat";
+  }
+  function nextHour() { const d = new Date(); return pad((d.getHours() + 1) % 24) + ':00'; }
+  function friendlyDay(d) {
+    const p = parse(d), td = today();
+    const base = p.getDate() + ' ' + MON[p.getMonth()];
+    if (d === td) return 'Today, ' + base;
+    if (d === addDays(td, 1)) return 'Tomorrow, ' + base;
+    if (d === addDays(td, -1)) return 'Yesterday, ' + base;
+    return DOW[p.getDay()] + ', ' + base + (p.getFullYear() !== new Date().getFullYear() ? ' ' + p.getFullYear() : '');
+  }
+  function dayText() { const v = $('#e-date').value || today(); $('#e-daytxt').textContent = friendlyDay(v); }
+
+  // ---------- move to another day ----------
+  let moving = null;
+  function nextWeekday(from, wd) { const p = parse(from); let n = (wd - p.getDay() + 7) % 7; if (n === 0) n = 7; return addDays(from, n); }
+  function openMove(t, from) {
+    moving = { id: t.id, from };
+    $('#m-title').textContent = 'Move “' + t.title + '” to…';
+    const td = today();
+    const opts = [
+      ['Tomorrow', addDays(td, 1) > from ? addDays(td, 1) : addDays(from, 1)],
+      ['In 2 days', addDays(td, 2) > from ? addDays(td, 2) : addDays(from, 2)],
+      ['Next Monday', nextWeekday(td > from ? td : from, 1)],
+      ['Next week', addDays(td > from ? td : from, 7)]
+    ];
+    $('#m-opts').innerHTML = opts.map(([l, d]) => `<button data-moveto="${d}"><b>${esc(l)}</b><span>${esc(friendlyDay(d))}</span></button>`).join('');
+    $('#m-date').value = addDays(from, 1);
+    $('#toast').classList.remove('on');
+    $('#movesheet').classList.add('on');
+  }
+  function closeMove() { $('#movesheet').classList.remove('on'); moving = null; }
+  function doMove(to) {
+    const t = moving && findTask(moving.id);
+    if (!t || !validDate(to)) { closeMove(); return; }
+    const from = moving.from;
+    closeMove();
+    if (to === from) return;
+    snapshot(); moveTask(t, from, to);
+    commit('Moved to ' + friendlyDay(to).replace(/, \d+ \w+( \d{4})?$/, ''), true);
+  }
+  // long-press on the move arrow opens the date choices; a normal tap moves to the next day
+  let pressTimer = null, longPressed = false;
+  document.addEventListener('pointerdown', (e) => {
+    const b = e.target.closest('[data-move],[data-edit]');
+    if (!b) return;
+    longPressed = false;
+    clearTimeout(pressTimer);
+    pressTimer = setTimeout(() => {
+      longPressed = true;
+      try { navigator.vibrate && navigator.vibrate(30); } catch (er) { }
+      const t = findTask(b.dataset.move || b.dataset.edit);
+      if (!t) return;
+      if (b.dataset.move) openMove(t, b.dataset.day); else openRowMenu(t, b.dataset.day);
+    }, 480);
+  });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => document.addEventListener(ev, () => clearTimeout(pressTimer)));
+  document.addEventListener('contextmenu', (e) => { if (e.target.closest('[data-move],[data-edit]')) e.preventDefault(); });
+
+  // ---------- tap a reminder: its checklist opens ----------
+  let listOpen = null;
+  function openList(t, day) {
+    listOpen = { id: t.id, day: day || today() };
+    $('#l-addrow').classList.add('hide');
+    $('#l-input').value = '';
+    show('list');
+    const sc = $('#s-list .scroll'); if (sc) sc.scrollTop = 0;
+  }
+  function renderList() {
+    const t = listOpen && findTask(listOpen.id);
+    if (!t) return;
+    if (!t.repeat) listOpen.day = t.date;
+    const day = listOpen.day;
+    if (!$('#l-titleinput')) $('#l-title').textContent = t.title;
+    const meta = [friendlyDay(day).replace(/^(Today|Tomorrow|Yesterday), .*/, '$1') + (t.time ? ', ' + fmt12full(t.time) : ', any time')];
+    if (t.time && t.remind != null) meta.push(remindLabel(t.remind));
+    if (repeatLabel(t)) meta.push(repeatLabel(t));
+    $('#l-meta').innerHTML = ICON_BELL + '<span>' + esc(meta.join(' · ')) + '</span>';
+    const c = stepCount(t, day);
+    $('#l-prog').classList.toggle('hide', !c.total);
+    if (c.total) {
+      $('#l-done').textContent = `${c.done} of ${c.total} done`;
+      $('#l-left').textContent = c.done === c.total ? 'All done' : `${c.total - c.done} left`;
+      $('#l-barfill').style.width = Math.round(100 * c.done / c.total) + '%';
+    }
+    $('#l-steps').innerHTML = c.total ? stepsOf(t).map((s) => {
+      const d = stepDone(t, s, day);
+      return `<div class="step${d ? ' done' : ''}">
+        <button class="sbtn" data-step="${esc(s.id)}" role="checkbox" aria-checked="${d}"><span class="sbox">${d ? ICON_CHECK : ''}</span><span class="stx">${esc(s.text)}</span></button>
+        <button class="sdel" data-stepdel="${esc(s.id)}" aria-label="Delete step: ${esc(s.text)}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>`;
+    }).join('') : `<div class="lempty">No steps yet. Add the things that need doing, one per line, and tick them off as they get done.</div>`;
+    $('#l-hint').classList.toggle('hide', !c.total);
+    $('#l-delete').textContent = t.repeat ? 'Delete…' : 'Delete this reminder';
+  }
+  function openAddStep() {
+    $('#l-addrow').classList.remove('hide');
+    $('#l-add').classList.add('hide');
+    setTimeout(() => { $('#l-input').focus(); $('#l-addrow').scrollIntoView({ block: 'nearest' }); }, 30);
+  }
+  function addStepFromInput(keepOpen) {
+    const t = listOpen && findTask(listOpen.id);
+    const v = $('#l-input').value.trim();
+    if (t && v) {
+      // pasted lines become separate steps
+      addSteps(t, v.split(/\n+/), listOpen.day);
+      $('#l-input').value = '';
+      save(); renderList(); renderAll();
+    }
+    if (!keepOpen) { $('#l-addrow').classList.add('hide'); $('#l-add').classList.remove('hide'); }
+    else setTimeout(() => { $('#l-input').focus(); $('#l-addrow').scrollIntoView({ block: 'nearest' }); }, 0);
+  }
+  function renameFromList() {
+    const t = listOpen && findTask(listOpen.id);
+    if (!t || $('#l-titleinput')) return;
+    const input = document.createElement('input');
+    input.id = 'l-titleinput';
+    input.value = t.title;
+    input.maxLength = 140;
+    input.setAttribute('aria-label', 'Rename reminder');
+    input.setAttribute('enterkeyhint', 'done');
+    $('#l-title').classList.add('hide');
+    $('#l-rename').classList.add('hide');
+    $('#l-title').after(input);
+    input.focus();
+    try { input.setSelectionRange(input.value.length, input.value.length); } catch (e) { }
+    let done = false;
+    const finish = (keep) => {
+      if (done) return;
+      done = true;
+      const v = input.value.trim();
+      input.remove();
+      $('#l-title').classList.remove('hide');
+      $('#l-rename').classList.remove('hide');
+      if (keep && v && v !== t.title) { snapshot(); updateTask(t, { title: v }); commit('Renamed', true); }
+      renderList();
+    };
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); finish(true); } if (e.key === 'Escape') finish(false); });
+    input.addEventListener('blur', () => finish(true));
+  }
+
+  // ---------- history screen ----------
+  let hFilter = 'all', emptyArmed = 0;
+  const trashType = (e) => e.kind === 'step' ? 'step' : e.kind === 'task' && stepsOf(e.task).length ? 'checklist' : 'reminder';
+  function clockOf(ms) { const d = new Date(ms); return fmt12(pad(d.getHours()) + ':' + pad(d.getMinutes())); }
+  function shortDay(day) { const p = parse(day); return DOW[p.getDay()].slice(0, 3) + ' ' + p.getDate() + ' ' + MON[p.getMonth()].slice(0, 3); }
+  function trashRow(e) {
+    const type = trashType(e), when = ymd(new Date(e.at)) === today() ? clockOf(e.at) : shortDay(ymd(new Date(e.at)));
+    let title, detail, icon, cls;
+    if (e.kind === 'step') {
+      title = e.step.text; detail = 'Step · ' + e.title; cls = 'stp';
+      icon = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>';
+    } else if (e.kind === 'day') {
+      title = e.title; detail = 'One day · ' + shortDay(e.day) + (e.time ? ', ' + fmt12(e.time) : ''); cls = 'rem';
+      icon = ICON_BELL.replace(/width="13" height="13"/, 'width="18" height="18"');
+    } else {
+      const t = e.task, n = stepsOf(t).length;
+      title = t.title;
+      detail = (n ? 'Checklist · ' + n + (n === 1 ? ' step' : ' steps') : 'Reminder') + ' · ' + (t.repeat ? repeatLabel(t).replace('Repeats ', '') : shortDay(t.date) + (t.time ? ', ' + fmt12(t.time) : ''));
+      cls = n ? '' : 'rem';
+      icon = n ? ICON_LIST.replace(/width="13" height="13"/, 'width="18" height="18"') : ICON_BELL.replace(/width="13" height="13"/, 'width="18" height="18"');
+    }
+    return `<div class="hrow" data-type="${type}"><span class="hic ${cls}">${icon}</span><span class="htx"><b>${esc(title)}</b><span class="d">${esc(detail)} · ${esc(when)}</span></span><button class="restore" data-restore="${esc(e.tid)}" aria-label="Restore ${esc(title)}">Restore</button></div>`;
+  }
+  function renderHistory() {
+    purgeTrash();
+    const keep = Number(S.settings.keepDays) || 30;
+    $('#h-sub').textContent = `Deleted items stay here for ${keep} days. Restore one to put it back where it was.`;
+    $$('[data-hf]').forEach((b) => { const on = b.dataset.hf === hFilter; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+    const items = (S.trash || []).filter((e) => hFilter === 'all' || trashType(e) === hFilter);
+    if (!items.length) {
+      $('#h-body').innerHTML = `<div class="empty"><b>${S.trash.length ? 'Nothing here' : 'Nothing deleted'}</b>When you delete a reminder, a checklist or a step, it waits here for ${keep} days.</div>`;
+      return;
+    }
+    const td = today(), yd = addDays(td, -1), groups = [['Today', []], ['Yesterday', []], ['Earlier', []]];
+    items.forEach((e) => { const d = ymd(new Date(e.at)); groups[d === td ? 0 : d === yd ? 1 : 2][1].push(e); });
+    $('#h-body').innerHTML = groups.filter((g) => g[1].length).map(([name, list]) =>
+      `<section class="sec"><h2>${name}</h2><div class="box">${list.map(trashRow).join('')}</div></section>`).join('') +
+      `<button class="emptyall" id="h-empty">${emptyArmed > Date.now() ? 'Tap again to delete for good' : 'Empty history'}</button>`;
+  }
+
+  // ---------- toast ----------
+  let toastTimer = null;
+  function toast(msg, canUndo) {
+    $('#toast-t').textContent = msg;
+    $('#toast-undo').classList.toggle('hide', !canUndo);
+    $('#toast').classList.add('on');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => $('#toast').classList.remove('on'), 3500);
+  }
+
+  function renderAll() {
+    const pair = document.documentElement.classList.contains('pair');
+    if (cur === 'today' || pair) renderToday();
+    if (cur === 'calendar' || pair) renderCalendar();
+    if (cur === 'list') renderList();
+    if (cur === 'history') renderHistory();
+  }
+
+  // ---------- speech ----------
+  // Speech goes out one sentence at a time, so replies can start before they are finished,
+  // and Pause can resume from the sentence it stopped on.
+  let sp = null, speakSeq = 0;
+  function splitSentences(text) {
+    const out = [], re = /[^.!?…]+[.!?…]+["')\]]*\s*|[^.!?…]+$/g;
+    let m;
+    while ((m = re.exec(String(text || ''))) !== null) { const t = m[0].trim(); if (t) out.push(t); if (!m[0]) re.lastIndex++; }
+    return out;
+  }
+  function takeSentences(buf) {
+    const re = /[.!?…]["')\]]*\s+/g;
+    let last = -1, m;
+    while ((m = re.exec(buf)) !== null) last = m.index + m[0].length;
+    return last < 0 ? { done: [], rest: buf } : { done: splitSentences(buf.slice(0, last)), rest: buf.slice(last) };
+  }
+  function newSpeech() {
+    stopSpeaking();
+    const s = { parts: [], ids: [], idx: 0, sent: 0, closed: false, paused: false, over: false };
+    s.promise = new Promise((r) => { s.resolve = r; });
+    sp = s;
+    speechUi();
+    return s;
+  }
+  function spPush(s, text) { if (!s || s.over) return; splitSentences(text).forEach((t) => s.parts.push(t)); pump(s); }
+  function spClose(s) { if (!s || s.over) return; s.closed = true; pump(s); }
+  function spFinish(s, how) { if (!s || s.over) return; s.over = true; if (sp === s) sp = null; s.resolve(how); speechUi(); }
+  function pump(s) {
+    if (s !== sp || s.paused || s.over) return;
+    while (s.sent < s.parts.length) {
+      const i = s.sent++, id = 'u' + (++speakSeq);
+      s.ids[i] = id;
+      try { N.speakQueued(s.parts[i], id, i === s.idx); } catch (e) { s.idx = s.parts.length; }
+    }
+    if (s.closed && s.idx >= s.parts.length) spFinish(s, 'done');
+    speechUi();
+  }
+  function speak(text) { const s = newSpeech(); spPush(s, text); spClose(s); return s.promise; }
+  function stopSpeaking() { const s = sp; try { N.stopSpeaking(); } catch (e) { } if (s) spFinish(s, 'stop'); }
+  function pauseSpeech() { const s = sp; if (!s || s.paused) return; s.paused = true; try { N.pauseSpeaking(); } catch (e) { } s.sent = s.idx; speechUi(); }
+  function resumeSpeech() { const s = sp; if (!s || !s.paused) return; s.paused = false; pump(s); if (cur === 'talk') talkStatus('Speaking… tap pause or the mic', true); if (cur === 'call') callStatus('Speaking… tap Talk to reply', true); }
+  function onSpoken(id) { const s = sp; if (!s || s.paused) return; if (s.ids[s.idx] === id) { s.idx++; if (s.closed && s.idx >= s.parts.length) spFinish(s, 'done'); } }
+  const ICON_PAUSE = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1.2"/><rect x="14" y="5" width="4" height="14" rx="1.2"/></svg>';
+  const ICON_PLAY = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13a1 1 0 001.5.86l10.4-6.5a1 1 0 000-1.72L9.5 4.64A1 1 0 008 5.5z"/></svg>';
+  function speechUi() {
+    const active = !!(sp && !sp.over && (sp.parts.length || !sp.closed)), paused = active && sp.paused;
+    ['#k-pause', '#b-pause'].forEach((q) => {
+      const b = document.querySelector(q);
+      if (!b) return;
+      b.classList.toggle('invis', !active);
+      b.innerHTML = paused ? ICON_PLAY : ICON_PAUSE;
+      b.setAttribute('aria-label', paused ? 'Resume' : 'Pause');
+    });
+    if (paused) {
+      if (cur === 'talk') talkStatus('Paused · tap play to carry on', false);
+      if (cur === 'call') callStatus('Paused · tap play to carry on', false);
+    }
+  }
+  let listenHandler = null;
+  function listen(handler) { listenHandler = handler; try { N.listen(); } catch (e) { handler({ type: 'error', code: 'unavailable' }); } }
+  function stopListening() { listenHandler = null; try { N.stopListening(); } catch (e) { } }
+
+  // ---------- Claude ----------
+  function hasKey() { try { return !!N.hasApiKey(); } catch (e) { return false; } }
+  const claudeWaiters = {};
+  let claudeSeq = 0;
+  function claude(body) {
+    return new Promise((resolve) => {
+      const id = 'c' + (++claudeSeq);
+      claudeWaiters[id] = resolve;
+      try { N.askClaude(JSON.stringify(body), id); } catch (e) { delete claudeWaiters[id]; resolve({ status: 0, json: null }); }
+    });
+  }
+  const streams = {};
+  function claudeStream(body, onText) {
+    if (!N.askClaudeStream) return claude(body);
+    return new Promise((resolve) => {
+      const id = 'c' + (++claudeSeq);
+      streams[id] = { msg: { content: [], stop_reason: null }, json: {}, onText, resolve, err: null };
+      try { N.askClaudeStream(JSON.stringify(Object.assign({}, body, { stream: true })), id); }
+      catch (e) { delete streams[id]; claude(body).then(resolve); }
+    });
+  }
+  const TOOLS = [
+    { name: 'add_task', description: 'Add a task or reminder to the planner.', input_schema: { type: 'object', properties: {
+      title: { type: 'string', description: 'Short task name, e.g. "Call Mum"' },
+      date: { type: 'string', description: 'YYYY-MM-DD' },
+      time: { type: 'string', description: '24-hour HH:MM. Omit for an any-time task.' },
+      remind_minutes: { type: 'integer', description: 'Minutes before the time to ring. 0 = at the time, -1 = no alarm. Omit to use the default.' },
+      repeat: { type: 'string', enum: ['none', 'daily', 'weekdays', 'weekly'] },
+      notes: { type: 'string' },
+      steps: { type: 'array', items: { type: 'string' }, description: 'Checklist steps in order. Use when the user lists several things to do under one reminder, e.g. "Kinyua tasks: call leads, post listings".' } }, required: ['title', 'date'] } },
+    { name: 'add_steps', description: "Add checklist steps to an existing task's checklist.", input_schema: { type: 'object', properties: {
+      id: { type: 'string' }, steps: { type: 'array', items: { type: 'string' } } }, required: ['id', 'steps'] } },
+    { name: 'set_step_done', description: 'Tick or untick one checklist step for one day.', input_schema: { type: 'object', properties: {
+      id: { type: 'string', description: 'Task id' }, step_id: { type: 'string' }, date: { type: 'string', description: 'YYYY-MM-DD, the day of the occurrence' }, done: { type: 'boolean' } }, required: ['id', 'step_id', 'date'] } },
+    { name: 'delete_step', description: 'Remove one checklist step (it goes to History and can be restored).', input_schema: { type: 'object', properties: {
+      id: { type: 'string' }, step_id: { type: 'string' } }, required: ['id', 'step_id'] } },
+    { name: 'update_task', description: 'Change a task. Only send fields that change. time "" removes the time.', input_schema: { type: 'object', properties: {
+      id: { type: 'string' }, title: { type: 'string' }, date: { type: 'string', description: 'YYYY-MM-DD (start date for repeating tasks)' },
+      time: { type: 'string' }, remind_minutes: { type: 'integer' }, repeat: { type: 'string', enum: ['none', 'daily', 'weekdays', 'weekly'] }, notes: { type: 'string' } }, required: ['id'] } },
+    { name: 'set_done', description: 'Mark a task done or not done for one day.', input_schema: { type: 'object', properties: {
+      id: { type: 'string' }, date: { type: 'string', description: 'The day of the occurrence, YYYY-MM-DD' }, done: { type: 'boolean' } }, required: ['id', 'date'] } },
+    { name: 'move_task', description: 'Move one occurrence of a task to another day (e.g. to tomorrow).', input_schema: { type: 'object', properties: {
+      id: { type: 'string' }, from_date: { type: 'string' }, to_date: { type: 'string' }, time: { type: 'string', description: 'Optional new time HH:MM' } }, required: ['id', 'from_date', 'to_date'] } },
+    { name: 'delete_task', description: 'Delete a task completely (all repeats).', input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
+    { name: 'update_briefs', description: 'Change the daily brief call times or switch them on or off.', input_schema: { type: 'object', properties: {
+      morning_time: { type: 'string', description: 'HH:MM' }, evening_time: { type: 'string', description: 'HH:MM' }, morning_on: { type: 'boolean' }, evening_on: { type: 'boolean' } } } }
+  ];
+  function taskForAI(t) {
+    const o = { id: t.id, title: t.title, date: t.date };
+    if (t.time) o.time = t.time;
+    if (t.time) o.alarm = t.remind == null ? 'none' : t.remind + ' min before';
+    if (t.repeat) { o.repeat = t.repeat; o.done_on = (t.doneDates || []).filter((d) => d >= addDays(today(), -7)); if ((t.skipDates || []).length) o.skipped_on = t.skipDates; }
+    else o.done = !!t.done;
+    o.day = dayLabel(t.date);
+    if (t.notes) o.notes = t.notes;
+    if (stepsOf(t).length) o.steps = stepsOf(t).map((s) => ({ step_id: s.id, text: s.text, done: stepDone(t, s, t.repeat ? today() : t.date) }));
+    return o;
+  }
+  /** How a day is named to the user: "today", "tomorrow" or "Thursday 10 December". */
+  function dayLabel(day) {
+    const td = today(), p = parse(day);
+    if (day === td) return 'today';
+    if (day === addDays(td, 1)) return 'tomorrow';
+    if (day === addDays(td, -1)) return 'yesterday';
+    return DOW[p.getDay()] + ' ' + p.getDate() + ' ' + MON[p.getMonth()] + (p.getFullYear() !== parse(td).getFullYear() ? ' ' + p.getFullYear() : '');
+  }
+  function planLine(t, day) {
+    const done = isDone(t, day), c = stepCount(t, day);
+    let s = `- ${t.time ? fmt12(t.time) : 'any time'}: ${t.title}${done ? ' (done)' : ''}${t.repeat ? ' [' + repeatLabel(t).toLowerCase() + ']' : ''} (id ${t.id})`;
+    if (t.time) s += t.remind == null ? ', no alarm' : `, alarm ${t.remind} min before`;
+    if (t.notes) s += ` · notes: ${t.notes}`;
+    if (c.total) s += `\n  checklist ${c.done} of ${c.total} done: ` + stepsOf(t).map((x) => `${x.text}${stepDone(t, x, day) ? ' [done]' : ''} (step ${x.id})`).join('; ');
+    return s;
+  }
+  /**
+   * The plan, already sorted into days by the app. The model reads days from here and never works
+   * out a date on its own: that is what made it say a Thursday task was "tomorrow".
+   */
+  function planForAI() {
+    const d = today(), out = [];
+    out.push('Calendar (use these exact labels; never work dates out yourself):');
+    for (let i = -1; i <= 13; i++) { const x = addDays(d, i); out.push(`- ${x} = ${dayLabel(x)}${i > 1 ? '' : ' (' + DOW[parse(x).getDay()] + ' ' + parse(x).getDate() + ' ' + MON[parse(x).getMonth()] + ')'}`); }
+    out.push('', 'Plan by day (worked out by the app, it is correct):');
+    for (let i = 0; i <= 13; i++) {
+      const x = addDays(d, i), list = tasksOn(x), left = list.filter((t) => !isDone(t, x)).length;
+      if (!list.length && i > 6) continue;
+      out.push(`${dayLabel(x).toUpperCase()} (${x}): ${list.length ? `${list.length} ${list.length === 1 ? 'task' : 'tasks'}, ${list.length - left} done, ${left} left` : 'nothing planned'}`);
+      list.forEach((t) => out.push(planLine(t, x)));
+    }
+    const od = overdueBefore(d);
+    if (od.length) { out.push('OVERDUE (not done, from earlier days):'); od.forEach((t) => out.push(planLine(t, t.date) + ` · was due ${dayLabel(t.date)}`)); }
+    const later = S.tasks.filter((t) => !t.repeat && t.date > addDays(d, 13)).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 25);
+    if (later.length) { out.push('LATER:'); later.forEach((t) => out.push(planLine(t, t.date) + ` · on ${dayLabel(t.date)} (${t.date})`)); }
+    const doneOld = S.tasks.filter((t) => !t.repeat && t.done && t.date < d && t.date >= addDays(d, -7));
+    if (doneOld.length) { out.push('RECENTLY DONE (earlier days):'); doneOld.forEach((t) => out.push(planLine(t, t.date) + ` · was ${dayLabel(t.date)}`)); }
+    return out.join('\n');
+  }
+  function systemPrompt() {
+    const n = new Date(), d = today();
+    let tz = ''; try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { }
+    const s = S.settings;
+    return `You are Easy AI, the user's personal assistant inside their phone planner app.
+Now: ${DOW[n.getDay()]} ${n.getDate()} ${MON[n.getMonth()]} ${n.getFullYear()} (${d}), ${pad(n.getHours())}:${pad(n.getMinutes())}${tz ? ' ' + tz : ''}.
+Your replies are shown and read aloud, so write the way a person speaks: 1 to 3 short sentences, natural contractions, no markdown, no lists, no emoji, say times like "4pm" or "10:30am", say days like "tomorrow" or "Friday".
+Your speaking style: ${TONES[tone()].say}.
+Commands (add, change, move, mark done, delete, set brief times): carry them out with the tools silently, then reply with exactly "Done." and nothing else. Do not repeat back what you did, the time, or the details. Several commands at once: still just "Done."
+Only speak more when you must: if a command is unclear or missing something essential, ask one short question; if a tool fails, say so in one short sentence.
+Questions (what's left, what's tomorrow, anything else): answer briefly and naturally, like a person talking. If they are just chatting, chat back briefly and warmly. If they say goodbye or that's all, say a short goodbye.
+Use the tools to add, change, move, complete or delete tasks and to change brief times. Never say you did something unless you called the tool and it worked. If which task is unclear, ask one short question.
+"Remind me at 4pm" means a task at 16:00 with the default alarm (${s.defaultRemind} min before) unless they say otherwise. If they give no time, make it an any-time task.
+A reminder can have a checklist of steps. When the user lists several things to do under one reminder ("Kinyua tasks: call leads, post listings, book viewings"), make one task with those steps (add_task with steps). Use add_steps, set_step_done and delete_step to change a checklist. When asked what's left, mention unfinished steps briefly.
+To answer questions about the plan (what's left, what's tomorrow, what's on Friday), read the plan below; don't call a tool.
+Days and dates: the app has already sorted every task into its day below. Never work out a weekday or a date yourself. Say a task's day exactly as its section names it ("today", "tomorrow", "Thursday 10 December"). If a section says nothing planned, say so; never borrow a task from another day. Use the counts given; don't count yourself. For dates in tools, copy the YYYY-MM-DD from the calendar.
+Morning check-in: ${s.morningOn ? s.morning : 'off'}. Evening check-out: ${s.eveningOn ? s.evening : 'off'}.${s.name ? ' User name: ' + s.name + '.' : ''}
+Ids are for tools only, never say them.
+
+${planForAI()}`;
+  }
+  function runTool(name, x) {
+    x = x || {};
+    try {
+      if (name === 'add_task') {
+        if (!x.title || !validDate(x.date)) return { ok: false, error: 'title and a YYYY-MM-DD date are required' };
+        if (x.time && !validTime(x.time)) return { ok: false, error: 'time must be HH:MM 24-hour' };
+        const t = addTask({ title: x.title, date: x.date, time: x.time || '', remind: x.remind_minutes, repeat: x.repeat === 'none' ? null : x.repeat, notes: x.notes });
+        if (Array.isArray(x.steps) && x.steps.length) addSteps(t, x.steps);
+        return { ok: true, task: taskForAI(t) };
+      }
+      const t = findTask(x.id);
+      if (name === 'update_briefs') {
+        if (x.morning_time && validTime(x.morning_time)) S.settings.morning = normTime(x.morning_time);
+        if (x.evening_time && validTime(x.evening_time)) S.settings.evening = normTime(x.evening_time);
+        if (typeof x.morning_on === 'boolean') S.settings.morningOn = x.morning_on;
+        if (typeof x.evening_on === 'boolean') S.settings.eveningOn = x.evening_on;
+        return { ok: true, morning: S.settings.morningOn ? S.settings.morning : 'off', evening: S.settings.eveningOn ? S.settings.evening : 'off' };
+      }
+      if (!t) return { ok: false, error: 'no task with that id' };
+      if (name === 'update_task') {
+        if (x.time && !validTime(x.time)) return { ok: false, error: 'time must be HH:MM 24-hour' };
+        if (x.date !== undefined && !validDate(x.date)) return { ok: false, error: 'date must be YYYY-MM-DD' };
+        const f = {};
+        ['title', 'date', 'time', 'notes'].forEach((k) => { if (x[k] !== undefined) f[k] = x[k]; });
+        if (x.repeat !== undefined) f.repeat = x.repeat === 'none' ? null : x.repeat;
+        if (x.remind_minutes !== undefined) f.remind = x.remind_minutes;
+        updateTask(t, f);
+        return { ok: true, task: taskForAI(t) };
+      }
+      if (name === 'set_done') {
+        if (!validDate(x.date)) return { ok: false, error: 'date must be YYYY-MM-DD' };
+        setDone(t, x.date, x.done !== false);
+        return { ok: true, task: taskForAI(t) };
+      }
+      if (name === 'move_task') {
+        if (!validDate(x.from_date) || !validDate(x.to_date)) return { ok: false, error: 'dates must be YYYY-MM-DD' };
+        const moved = moveTask(t, x.from_date, x.to_date);
+        if (x.time && validTime(x.time)) updateTask(moved, { time: x.time });
+        return { ok: true, task: taskForAI(moved) };
+      }
+      if (name === 'delete_task') { deleteTask(t); return { ok: true, deleted: t.title, note: 'Kept in History for ' + (S.settings.keepDays || 30) + ' days' }; }
+      if (name === 'add_steps') {
+        if (!Array.isArray(x.steps) || !x.steps.length) return { ok: false, error: 'steps must be a list of strings' };
+        addSteps(t, x.steps, t.repeat ? today() : t.date);
+        return { ok: true, task: taskForAI(t) };
+      }
+      if (name === 'set_step_done') {
+        if (!findStep(t, x.step_id)) return { ok: false, error: 'no step with that step_id on this task' };
+        const day = validDate(x.date) ? x.date : (t.repeat ? today() : t.date);
+        setStepDone(t, x.step_id, day, x.done !== false);
+        return { ok: true, task: taskForAI(t) };
+      }
+      if (name === 'delete_step') {
+        const s = deleteStep(t, x.step_id);
+        if (!s) return { ok: false, error: 'no step with that step_id on this task' };
+        syncDoneFromSteps(t, t.repeat ? today() : t.date);
+        return { ok: true, deleted: s.text };
+      }
+      return { ok: false, error: 'unknown tool' };
+    } catch (e) { return { ok: false, error: String(e && e.message || e) }; }
+  }
+  // ---------- date check: every sentence is checked against the real plan before it is shown or spoken ----------
+  const STOPW = new Set(['the', 'and', 'for', 'with', 'from', 'into', 'onto', 'your', 'you', 'his', 'her', 'their', 'our', 'about', 'then', 'that', 'this', 'have', 'has', 'got', 'get']);
+  const sigWords = (s) => String(s || '').toLowerCase().replace(/[’`]/g, "'").split(/[^a-z0-9']+/).map((w) => w.replace(/'s$|'$/g, '')).filter((w) => w.length >= 3 && !STOPW.has(w));
+  function wordMatch(w, x) { return x === w || (w.length >= 3 && x.startsWith(w)) || (x.length >= 4 && w.startsWith(x)) || (w.length >= 5 && x.length >= 5 && w.slice(0, 5) === x.slice(0, 5)); }
+  function mentionsTask(sentence, title) {
+    const tw = sigWords(title);
+    if (!tw.length) return false;
+    const sw = sigWords(sentence);
+    const hits = tw.filter((w) => sw.some((x) => wordMatch(w, x))).length;
+    return hits >= Math.min(2, tw.length) && hits / tw.length >= 0.6;
+  }
+  /** The days a sentence talks about: today, tomorrow, a weekday or a date. */
+  function claimedDays(sentence) {
+    const s = String(sentence).toLowerCase(), d = today(), out = new Set();
+    if (/\b(today|tonight|this (morning|afternoon|evening))\b/.test(s)) out.add(d);
+    if (/\btomorrow\b/.test(s)) out.add(addDays(d, 1));
+    if (/\byesterday\b/.test(s)) out.add(addDays(d, -1));
+    DOW.forEach((name, i) => {
+      if (!new RegExp('\\b' + name.toLowerCase() + 's?\\b').test(s)) return;
+      for (let k = -6; k <= 14; k++) { const x = addDays(d, k); if (parse(x).getDay() === i) out.add(x); }
+    });
+    const mre = new RegExp('\\b(\\d{1,2})(?:st|nd|rd|th)?(?: of)? (' + MON.join('|').toLowerCase() + ')\\b|\\b(' + MON.join('|').toLowerCase() + ') (\\d{1,2})(?:st|nd|rd|th)?\\b', 'g');
+    let m;
+    while ((m = mre.exec(s)) !== null) {
+      const day = Number(m[1] || m[4]), mon = MON.findIndex((x) => x.toLowerCase() === (m[2] || m[3]));
+      const y = parse(d).getFullYear();
+      [y, y + 1].forEach((yy) => { const dt = new Date(yy, mon, day); if (dt.getDate() === day) out.add(ymd(dt)); });
+    }
+    return out;
+  }
+  function whenText(t) {
+    const d = today();
+    for (let i = 0; i <= 90; i++) { const x = addDays(d, i); if (occurs(t, x)) return (i <= 1 ? dayLabel(x) : 'on ' + dayLabel(x)) + (t.time ? ' at ' + fmt12(t.time) : ''); }
+    return 'on ' + dayLabel(t.date) + (t.time ? ' at ' + fmt12(t.time) : '');
+  }
+  /** Tasks a sentence puts on a day they don't happen. */
+  function dayErrors(sentence) {
+    const days = claimedDays(sentence);
+    if (!days.size) return [];
+    return S.tasks.filter((t) => mentionsTask(sentence, t.title) && ![...days].some((x) => occurs(t, x)))
+      .map((t) => ({ sentence: String(sentence).trim(), title: t.title, when: whenText(t) }));
+  }
+  const dayErrorsIn = (text) => splitSentences(text).flatMap(dayErrors);
+
+  let convo = [];
+  function trimConvo() {
+    while (convo.length > 20) {
+      convo.shift();
+      while (convo.length && !(convo[0].role === 'user' && typeof convo[0].content === 'string')) convo.shift();
+    }
+  }
+  function claudeError(r) {
+    const j = r.json || {}, e = j.error || {}, msg = String(e.message || '');
+    if (r.status === -1) return 'Add your Claude API key in Settings so I can chat. I can still read your brief.';
+    if (r.status === 0) return "I couldn't reach the internet. Check your connection and try again.";
+    if (r.status === 401) return "Your Claude API key isn't working. Check it in Settings.";
+    if (/credit|billing|balance/i.test(msg)) return 'Your Claude account looks out of credit. Top it up at platform.claude.com.';
+    if (r.status === 429 || r.status === 529 || r.status >= 500) return 'Claude is busy right now. Try again in a moment.';
+    const detail = (msg || e.type || '').replace(/\s+/g, ' ').slice(0, 160);
+    return `Claude couldn't answer (error ${r.status}${detail ? ': ' + detail : ''}). Send this to Claude in chat if it keeps happening.`;
+  }
+  const modelRefused = (r) => (r.status === 404 || r.status === 400 || r.status === 403) && /model|not[_ ]found|not available|does not exist|access/i.test(JSON.stringify((r.json || {}).error || ''));
+  /** Sends a request, moving to the next model if this account can't use the current one. */
+  async function askWithFallback(body, onText) {
+    let r = null;
+    const tried = new Set();
+    for (let i = 0; i < MODELS.length; i++) {
+      tried.add(MODEL);
+      r = await claudeStream(Object.assign({}, body, { model: MODEL }), onText);
+      if (!modelRefused(r)) return r;
+      const next = MODELS.find((m) => !tried.has(m));
+      if (!next) return r;
+      MODEL = next;
+      S.settings.model = next;
+      save();
+    }
+    return r;
+  }
+  async function testConnection() {
+    const out = $('#st-keystat');
+    out.className = 'status'; out.textContent = 'Testing…';
+    const r = await askWithFallback({ max_tokens: 20, messages: [{ role: 'user', content: 'Reply with the single word: ready' }] }, null);
+    if (r.status === 200) { out.className = 'status ok'; out.textContent = 'Connected and working · ' + MODEL; }
+    else { out.className = 'status bad'; out.textContent = claudeError(r); }
+  }
+  async function assistant(text, onText) {
+    const start = convo.length;
+    convo.push({ role: 'user', content: text });
+    let changed = false, hadText = false, fixes = 0, sink = onText, checkMsg = null;
+    for (let round = 0; round < 7; round++) {
+      if (round > 0 && hadText && sink) sink(' ');
+      const r = await askWithFallback({ max_tokens: 600, system: systemPrompt(), tools: TOOLS, messages: convo }, sink);
+      if (r.status !== 200 || !r.json || !Array.isArray(r.json.content)) { convo.length = start; if (changed) commit(); return { text: claudeError(r), error: true }; }
+      const msg = r.json;
+      msg.content = msg.content.filter((b) => b && !(b.type === 'text' && !String(b.text || '').trim()) && !(b.type === 'thinking' && (!b.thinking || !b.signature)));
+      if (msg.content.some((b) => b.type === 'text')) hadText = true;
+      convo.push({ role: 'assistant', content: msg.content });
+      const uses = msg.content.filter((b) => b.type === 'tool_use');
+      if (msg.stop_reason === 'tool_use' && uses.length) {
+        const results = uses.map((u) => {
+          const res = runTool(u.name, u.input);
+          if (res.ok) changed = true;
+          return { type: 'tool_result', tool_use_id: u.id, content: JSON.stringify(res), is_error: !res.ok };
+        });
+        if (changed) save();
+        convo.push({ role: 'user', content: results });
+        continue;
+      }
+      const out = msg.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
+      // check every day the answer names against the real plan; a wrong one is sent back to be fixed
+      const errs = dayErrorsIn(out);
+      if (!errs.length && checkMsg) { const i = convo.indexOf(checkMsg); if (i > 0) convo.splice(i - 1, 2); checkMsg = null; } // keep only the corrected answer
+      if (errs.length && fixes < 1) {
+        fixes++;
+        sink = null; hadText = false;
+        checkMsg = { role: 'user', content: '' };
+        convo.push(checkMsg);
+        checkMsg.content = ('[Easy AI app check, not said by the user] Your answer put a task on the wrong day. ' +
+          errs.map((e) => `"${e.title}" is ${e.when}, not as you said in: "${e.sentence}"`).join(' ') +
+          ' Give the whole answer again, corrected, in the same short spoken style. Read days only from the plan. Don\'t mention this check.');
+        continue;
+      }
+      if (changed) commit();
+      trimConvo();
+      if (errs.length) {
+        // still wrong after a second try: say the facts the app knows instead
+        const fixed = errs.filter((e, i, a) => a.findIndex((x) => x.title === e.title) === i).map((e) => `${e.title} is ${e.when}.`).join(' ');
+        return { text: fixed, corrected: true };
+      }
+      return { text: out || 'Done.', corrected: fixes > 0 };
+    }
+    if (changed) commit();
+    return { text: 'Done.' };
+  }
+
+  /** Opened by the power button: straight to Talk with the mic on. */
+  function startLaunch(mode) {
+    if (mode !== 'talk' && mode !== 'quicktalk') return;
+    talkLaunch = mode === 'talk';
+    document.documentElement.classList.toggle('talkonly', talkLaunch);
+    closeEditor(); closeQuick(); closeMove(); closeRowMenu();
+    if (cur !== 'talk') { stack.length = 0; openTalk(); }
+    stopSpeaking();
+    setTimeout(() => { if (!listenHandler) talkListen(); }, 300);
+  }
+
+  // ---------- talk screen ----------
+  let talkBusy = false, typing = false, talkLaunch = false;
+  function addMsg(who, text, muted) {
+    const el = document.createElement('div');
+    el.className = who === 'me' ? 'me' : 'ai' + (muted ? ' muted' : '');
+    el.textContent = text;
+    $('#k-msgs').appendChild(el);
+    $('#k-msgs').scrollTop = 1e9;
+    return el;
+  }
+  function talkStatus(t, live) {
+    $('#k-status').textContent = t;
+    $('#k-bars').classList.toggle('live', !!live);
+    $('#k-mic').classList.toggle('live', !!live);
+  }
+  function openTalk() {
+    show('talk');
+    if (!$('#k-msgs').children.length) {
+      addMsg('ai', hasKey() ? `Hi${S.settings.name ? ' ' + S.settings.name : ''}! Tell me what to remember, or ask what's on today.` :
+        "Hi! I can read your brief now. To chat freely and set reminders by voice, add your Claude API key in Settings.", false);
+    }
+    talkStatus(hasKey() ? 'Tap the mic and talk' : 'Try "Brief my day"', false);
+  }
+  function leaveTalk() {
+    convoMode = false; stopListening(); stopSpeaking(); talkBusy = false;
+    if (talkLaunch) {
+      talkLaunch = false;
+      document.documentElement.classList.remove('talkonly');
+      try { N.finishTalk(); } catch (e) { }
+      show('today', false);
+      return;
+    }
+    show(wide() ? base : (stack.pop() || 'today'), false);
+  }
+  let convoMode = false;
+  const BYE = /^(no(pe)?|nothing( else)?|stop|bye|goodbye|thanks?( you)?|ok(ay)?,? thanks?|end)[.!]?$|\b(that'?s all|that is all|that'?s it|nothing else|no thanks|bye|goodbye|i'?m (good|done|okay)|see you|talk later)\b/i;
+  async function reply(text, opts) {
+    opts = opts || {};
+    addMsg('ai', text, opts.muted);
+    const s = S.settings.voiceReplies && !opts.silent ? newSpeech() : null;
+    if (s) spPush(s, text);
+    await afterReply(s, opts);
+  }
+  async function afterReply(s, opts) {
+    let res = 'done';
+    if (s) {
+      spClose(s);
+      if (!s.over) talkStatus('Speaking… tap pause or the mic', true);
+      res = await s.promise;
+    }
+    if (res === 'stop' || cur !== 'talk') return; // interrupted: whatever interrupted it takes over
+    talkStatus(hasKey() ? 'Tap the mic and talk' : 'Try "Brief my day"', false);
+    // keep the conversation going: listen again right after each reply
+    if (convoMode && hasKey() && !opts.error && !opts.last) {
+      setTimeout(() => { if (convoMode && cur === 'talk' && !listenHandler && !talkBusy && !sp) talkListen(); }, 80);
+    } else convoMode = false;
+  }
+  /** Listen for the next thing you say; a quiet moment ends the conversation. */
+  function talkListen() {
+    convoMode = true;
+    micTap(sendTalk, talkStatus, () => { convoMode = false; });
+  }
+  async function sendTalk(text) {
+    text = String(text || '').trim();
+    if (!text || talkBusy) return;
+    talkBusy = true;
+    addMsg('me', text);
+    stopSpeaking();
+    if (!hasKey()) {
+      const local = localAnswer(text);
+      talkBusy = false;
+      await reply(local || 'To understand anything you say, add your Claude API key in Settings. Until then, try "Brief my day" or "What\'s left today?".', { muted: !local });
+      return;
+    }
+    talkStatus('Thinking…', false);
+    const last = BYE.test(text.trim());
+    const bubble = addMsg('ai', '');
+    const s = S.settings.voiceReplies ? newSpeech() : null;
+    let buf = '', streamed = '', shown = '', blocked = false;
+    const r = await assistant(text, (t) => {
+      if (blocked) return;
+      streamed += t;
+      buf += t;
+      const o = takeSentences(buf);
+      buf = o.rest;
+      for (const x of o.done) {
+        // a sentence that names the wrong day is held back; the app gets it corrected first
+        if (dayErrors(x).length) { blocked = true; break; }
+        shown += (shown ? ' ' : '') + x;
+        if (s) { spPush(s, x); talkStatus('Speaking… tap pause or the mic', true); }
+      }
+      bubble.textContent = blocked ? (shown || 'Checking…') : (shown + ' ' + buf).trim();
+      $('#k-msgs').scrollTop = 1e9;
+    });
+    talkBusy = false;
+    let s2 = s;
+    if (r.error) { bubble.classList.add('muted'); bubble.textContent = (shown || streamed.trim() ? (shown || streamed.trim()) + ' ' : '') + r.text; if (s) spPush(s, r.text); }
+    else if (blocked || r.corrected) { bubble.textContent = r.text; if (s) { stopSpeaking(); s2 = newSpeech(); spPush(s2, r.text); } }
+    else if (!streamed.trim()) { bubble.textContent = r.text; if (s) spPush(s, r.text); }
+    else if (s && buf.trim()) spPush(s, buf);
+    await afterReply(s2, { error: r.error, last });
+  }
+  function localAnswer(text) {
+    if (/brief|my day|morning|evening/i.test(text)) return briefText(buildBrief('manual'));
+    if (/left|pending|remaining|what.*today|todo|to do/i.test(text)) return leftText();
+    if (/move.*(unfinished|everything|all).*tomorrow/i.test(text)) return moveUnfinished();
+    return '';
+  }
+  function leftText() {
+    const d = today(), open = tasksOn(d).filter((t) => !isDone(t, d));
+    if (!open.length) return 'Nothing left for today. Nice work.';
+    const phrase = (t) => { const c = stepCount(t, d), n = c.total - c.done; return taskPhrase(t) + (c.total && n ? ` (${n} ${n === 1 ? 'step' : 'steps'} left)` : ''); };
+    return `${open.length === 1 ? 'One thing' : open.length + ' things'} left: ${listJoin(open.map(phrase))}.`;
+  }
+  function moveUnfinished() {
+    const d = today(), open = tasksOn(d).filter((t) => !isDone(t, d));
+    if (!open.length) return "There's nothing unfinished to move.";
+    snapshot();
+    open.forEach((t) => moveTask(t, d, addDays(d, 1)));
+    commit();
+    toast(`Moved ${open.length} to tomorrow`, true);
+    return 'Done.';
+  }
+  function micTap(onText, setStatus, onQuiet) {
+    if (listenHandler) { stopListening(); convoMode = false; setStatus('Stopped listening', false); return; }
+    stopSpeaking();
+    let last = '';
+    setStatus('Listening…', true);
+    listen((ev) => {
+      if (ev.type === 'partial' && ev.text) { last = ev.text; setStatus(ev.text, true); }
+      else if (ev.type === 'final') { listenHandler = null; const t = ev.text || last; setStatus('', false); if (t) onText(t); else { if (onQuiet) { onQuiet(); setStatus('Tap the mic when you want to talk again.', false); } else setStatus("I didn't catch that. Tap the mic and try again.", false); } }
+      else if (ev.type === 'error') {
+        listenHandler = null;
+        if (!last && onQuiet) { onQuiet(); if (ev.code === 7 || ev.code === 6) { setStatus('Tap the mic when you want to talk again.', false); return; } }
+        const msg = ev.code === 7 || ev.code === 6 ? "I didn't catch that. Tap the mic and try again." :
+          ev.code === 'denied' || ev.code === 9 ? 'Allow the microphone to talk to Easy AI.' :
+          ev.code === 'unavailable' ? 'Voice typing is not available on this phone. Tap the pen to type instead.' :
+          ev.code === 2 || ev.code === 1 ? 'Voice needs an internet connection.' : "I didn't catch that. Try again.";
+        if (last) onText(last); else setStatus(msg, false);
+      }
+    });
+  }
+
+  // ---------- ringing screens ----------
+  let ring = null;
+  function openRing(r) {
+    if (!r) return;
+    closeEditor();
+    stopListening();
+    ring = r;
+    if (r.kind === 'brief') {
+      if (r.answered) { startCall(r.brief || 'manual', r); return; }
+      $('#i-sub').textContent = (r.brief === 'evening' ? 'Evening check-out' : 'Morning check-in') + (r.time ? ' · ' + fmt12full(r.time) : '');
+      show('incoming');
+      return;
+    }
+    const n = new Date();
+    $('#r-clock').textContent = (n.getHours() % 12 || 12) + ':' + pad(n.getMinutes());
+    $('#r-date').textContent = DOW[n.getDay()] + ', ' + n.getDate() + ' ' + MON[n.getMonth()];
+    $('#r-title').textContent = r.title || 'Reminder';
+    let sub = r.time ? fmt12full(r.time) : '';
+    if (r.time && r.day === today()) {
+      const diff = minsOf(r.time) - nowMins();
+      if (diff > 1 && diff < 180) sub = `Starts in ${diff} minutes · ${fmt12full(r.time)}`;
+      else if (diff >= -1 && diff <= 1) sub = `Now · ${fmt12full(r.time)}`;
+    } else if (r.time) sub = (r.day === addDays(today(), 1) ? 'Tomorrow at ' : '') + fmt12full(r.time);
+    $('#r-sub').textContent = sub;
+    show('ring');
+  }
+  function ringDone(what) {
+    if (!ring) { show('today', false); return; }
+    try { N.ringAction(what, JSON.stringify(ring)); } catch (e) { }
+    if (what === 'snooze' || what === 'later') toast(what === 'snooze' ? 'Snoozed for 10 minutes' : "I'll call again in 15 minutes");
+    if (what === 'done') toast('Marked done');
+    ring = null;
+    try { N.ringClosed(); } catch (e) { }
+    load();
+    if (what === 'done') save();
+    stack.length = 0;
+    show('today', false);
+  }
+
+  // ---------- brief call ----------
+  let call = null;
+  function startCall(kind, fromRing) {
+    if (fromRing) { try { N.stopRinging(JSON.stringify(fromRing)); } catch (e) { } }
+    stopSpeaking(); stopListening();
+    load();
+    const b = buildBrief(kind);
+    call = { kind, label: b.label, started: Date.now(), timer: null, muted: false, speaker: true, turns: 0, text: briefText(b), fromRing: !!fromRing, ended: false };
+    $('#b-text').innerHTML = `<p class="h">${esc(b.head)}</p>${b.body.length ? `<p class="b">${esc(b.body.join(' '))}</p>` : ''}${b.q ? `<p class="q">${esc(b.q)}</p>` : ''}`;
+    $('#b-speaker').classList.add('on');
+    $('#b-talk').classList.remove('live');
+    $('#b-talklbl').textContent = 'Talk';
+    try { N.setSpeaker(true); } catch (e) { }
+    const tick = () => { if (!call) return; const s = Math.floor((Date.now() - call.started) / 1000); $('#b-sub').textContent = `${call.label} · ${Math.floor(s / 60)}:${pad(s % 60)}`; };
+    tick();
+    call.timer = setInterval(tick, 1000);
+    show('call');
+    callSay(call.text);
+  }
+  function callStatus(t, live) { $('#b-status').textContent = t; $('#b-bars').classList.toggle('live', !!live); }
+  function callMicUi(on) { $('#b-talk').classList.toggle('live', on); $('#b-talklbl').textContent = on ? 'Listening' : 'Talk'; }
+  /** Tap Talk during a call: interrupt the voice and listen to what you say. */
+  function callTalk() {
+    if (!call || call.ended) return;
+    if (listenHandler) { stopListening(); callMicUi(false); callStatus('Tap Talk to speak, or End when done.', false); return; }
+    stopSpeaking();
+    call.turns = 0;
+    callListen();
+  }
+  async function callSay(text) {
+    if (!call || call.ended) return;
+    callMicUi(false);
+    callStatus('Speaking… tap Talk to reply', true);
+    const res = await speak(text);
+    if (!call || call.ended || res === 'stop') return;
+    callAfterSpeaking();
+  }
+  function callAfterSpeaking() {
+    if (!call || call.ended) return;
+    if (hasKey() && call.turns < 3) {
+      readPerms();
+      if (perms.mic) { callListen(); return; }
+      callStatus('Tap Talk to reply, or End when done.', false);
+      return;
+    }
+    callStatus('Tap Talk to ask me anything, or End when done.', false);
+  }
+  function callListen() {
+    if (!call || call.ended) return;
+    callStatus('Listening…', true);
+    callMicUi(true);
+    let last = '';
+    listen((ev) => {
+      if (!call || call.ended) return;
+      if (ev.type === 'partial' && ev.text) { last = ev.text; callStatus(ev.text, true); }
+      else if (ev.type === 'final' || ev.type === 'error') {
+        listenHandler = null;
+        callMicUi(false);
+        const t = (ev.text || last || '').trim();
+        if (t) callReply(t);
+        else callStatus(ev.code === 'denied' || ev.code === 9 ? 'Allow the microphone to talk to Easy AI.' : 'Tap Talk to speak, or End when done.', false);
+      }
+    });
+  }
+  async function callReply(text) {
+    if (!call) return;
+    call.turns++;
+    const you = document.createElement('p'); you.className = 'you'; you.textContent = '“' + text + '”';
+    $('#b-text').appendChild(you);
+    if (/^(no|nope|nothing|that'?s all|bye|goodbye|thanks|thank you|end)\b/i.test(text)) {
+      const p = document.createElement('p'); p.className = 'b'; p.textContent = 'Okay. Have a great ' + (call.kind === 'evening' ? 'evening' : 'day') + '!';
+      $('#b-text').appendChild(p);
+      $('#b-text').scrollTop = 1e9;
+      await speak(p.textContent);
+      endCall();
+      return;
+    }
+    callStatus('Thinking…', false);
+    if (!hasKey()) {
+      const local = localAnswer(text) || 'To answer anything you ask, add your Claude API key in Settings. I can tell you what\'s left today or move unfinished tasks to tomorrow.';
+      const p0 = document.createElement('p'); p0.className = 'b'; p0.textContent = local;
+      $('#b-text').appendChild(p0); $('#b-text').scrollTop = 1e9;
+      callSay(local);
+      return;
+    }
+    const p = document.createElement('p'); p.className = 'b';
+    $('#b-text').appendChild(p);
+    let s = newSpeech();
+    let buf = '', streamed = '', shown = '', blocked = false;
+    const r = await assistant(text, (t) => {
+      if (blocked) return;
+      streamed += t;
+      buf += t;
+      const o = takeSentences(buf);
+      buf = o.rest;
+      for (const x of o.done) {
+        if (dayErrors(x).length) { blocked = true; break; }
+        shown += (shown ? ' ' : '') + x;
+        spPush(s, x); callStatus('Speaking… tap Talk to reply', true);
+      }
+      p.textContent = blocked ? (shown || 'Checking…') : (shown + ' ' + buf).trim();
+      $('#b-text').scrollTop = 1e9;
+    });
+    if (!call || call.ended) { if (sp === s) stopSpeaking(); return; }
+    if (r.error || !streamed.trim()) { p.textContent = (shown ? shown + ' ' : '') + r.text; spPush(s, r.text); }
+    else if (blocked || r.corrected) { p.textContent = r.text; stopSpeaking(); s = newSpeech(); spPush(s, r.text); }
+    else if (buf.trim()) spPush(s, buf);
+    spClose(s);
+    callMicUi(false);
+    if (!s.over) callStatus('Speaking… tap Talk to reply', true);
+    const res = await s.promise;
+    if (!call || call.ended || res === 'stop') return;
+    callAfterSpeaking();
+  }
+  function endCall() {
+    if (!call) { show('today', false); return; }
+    call.ended = true;
+    clearInterval(call.timer);
+    stopSpeaking(); stopListening();
+    const fromRing = call.fromRing;
+    call = null;
+    if (fromRing) { try { N.ringClosed(); } catch (e) { } }
+    stack.length = 0;
+    show('today', false);
+  }
+
+  // ---------- events ----------
+  document.addEventListener('click', (e) => {
+    const el = e.target.closest('button');
+    if (!el) return;
+    const ds = el.dataset;
+    if (ds.nav) { if (ds.nav === 'calendar') calYear = false; stack.length = 0; show(ds.nav, false); return; }
+    if (ds.done) {
+      const t = findTask(ds.done); if (!t) return;
+      const was = isDone(t, ds.day);
+      snapshot(); setDone(t, ds.day, !was);
+      commit(was ? '' : 'Done: ' + t.title, !was);
+      return;
+    }
+    if (ds.move) {
+      if (longPressed) { longPressed = false; return; }
+      const t = findTask(ds.move); if (!t) return;
+      const to = addDays(ds.day, 1);
+      snapshot(); moveTask(t, ds.day, to);
+      commit(to === addDays(today(), 1) ? 'Moved to tomorrow' : 'Moved to ' + DOW[parse(to).getDay()], true);
+      return;
+    }
+    if (ds.moveto) { doMove(ds.moveto); return; }
+    if (ds.month) { const [yy, mm] = ds.month.split('-').map(Number); viewMonth = new Date(yy, mm, 1); calYear = false; renderCalendar(); return; }
+    if (ds.edit) { if (longPressed) { longPressed = false; return; } const t = findTask(ds.edit); if (t) openList(t, ds.day); return; }
+    if (ds.step) {
+      const t = listOpen && findTask(listOpen.id), s = t && findStep(t, ds.step);
+      if (!s) return;
+      const was = stepDone(t, s, listOpen.day);
+      setStepDone(t, s.id, listOpen.day, !was);
+      save(); renderList();
+      const c = stepCount(t, listOpen.day);
+      if (!was && c.done === c.total) toast('All steps done: ' + t.title);
+      return;
+    }
+    if (ds.stepdel) {
+      const t = listOpen && findTask(listOpen.id);
+      if (!t) return;
+      snapshot();
+      const s = deleteStep(t, ds.stepdel);
+      if (s) { syncDoneFromSteps(t, listOpen.day); commit('Step deleted · in History', true); }
+      return;
+    }
+    if (ds.restore) {
+      const msg = restoreTrash(ds.restore);
+      if (msg) { save(); renderHistory(); toast(msg); }
+      return;
+    }
+    if (ds.hf) { hFilter = ds.hf; renderHistory(); return; }
+    if (ds.time) { const t = findTask(ds.time); if (t) openQuick(ds.day, t, true); return; }
+    if (ds.add) { openQuick(ds.add === 'selected' ? selDay : today()); return; }
+    if (ds.pick) { selDay = ds.pick; const p = parse(selDay); if (p.getMonth() !== viewMonth.getMonth()) viewMonth = new Date(p.getFullYear(), p.getMonth(), 1); renderCalendar(); return; }
+    if (ds.tog) {
+      const on = !el.classList.contains('on');
+      if (ds.tog.startsWith('brief.')) S.settings.brief[ds.tog.slice(6)] = on; else S.settings[ds.tog] = on;
+      el.classList.toggle('on', on); el.setAttribute('aria-checked', on);
+      save(); return;
+    }
+    if (ds.theme) { S.settings.theme = ds.theme; save(); applyTheme(); $$('[data-theme]').forEach((b) => b.classList.toggle('on', b.dataset.theme === ds.theme)); return; }
+    if (ds.play) { const v = $('#' + ds.play).value; try { N.previewSound(v, ds.play === 'st-ring'); } catch (er) { } return; }
+    if (ds.tone) { S.settings.tone = ds.tone; save(); convo = []; $$('.tone').forEach((b) => b.classList.toggle('on', b.dataset.tone === ds.tone)); toast(TONES[ds.tone].label + ' it is'); return; }
+    if (ds.fix) { try { N.fixPermission(ds.fix); } catch (er) { } return; }
+    if (ds.test) { try { N.testRing(ds.test); } catch (er) { } toast(ds.test === 'brief' ? 'A test brief call rings in 5 seconds' : 'A test reminder rings in 5 seconds'); return; }
+    if (ds.chip) {
+      if (ds.chip === 'brief') { addMsg('me', 'Brief my day'); reply(briefText(buildBrief('manual'))); }
+      else if (ds.chip === 'left') { addMsg('me', "What's left today?"); reply(leftText()); }
+      else if (ds.chip === 'move') { addMsg('me', 'Move unfinished to tomorrow'); reply(moveUnfinished()); }
+      return;
+    }
+    switch (el.id) {
+      case 't-briefme': startCall('manual', null); break;
+      case 'n-talk': openTalk(); setTimeout(() => { if (cur === 'talk' && !listenHandler) talkListen(); }, 120); break;
+      case 'w-install': if (installEvt) { installEvt.prompt(); installEvt = null; renderSettings(); } break;
+      case 't-talk': openTalk(); setTimeout(() => { if (cur === 'talk' && !listenHandler) talkListen(); }, 120); break;
+      case 't-fix': stack.length = 0; show('settings', false); setTimeout(() => { const p = $('#perm-sec'); if (p) p.scrollIntoView(); }, 50); break;
+      case 'c-prev': viewMonth = calYear ? new Date(viewMonth.getFullYear() - 1, viewMonth.getMonth(), 1) : new Date(viewMonth.getFullYear(), viewMonth.getMonth() - 1, 1); renderCalendar(); break;
+      case 'c-next': viewMonth = calYear ? new Date(viewMonth.getFullYear() + 1, viewMonth.getMonth(), 1) : new Date(viewMonth.getFullYear(), viewMonth.getMonth() + 1, 1); renderCalendar(); break;
+      case 'c-month': calYear = !calYear; renderCalendar(); break;
+      case 'k-close': leaveTalk(); break;
+      case 'k-mic': if (listenHandler) { micTap(sendTalk, talkStatus); } else talkListen(); break;
+      case 'k-type': typing = !typing; $('#k-typerow').classList.toggle('hide', !typing); if (typing) $('#k-input').focus(); break;
+      case 'k-send': { const v = $('#k-input').value; $('#k-input').value = ''; convoMode = false; sendTalk(v); break; }
+      case 'r-done': ringDone(ring && ring.test ? 'dismiss' : 'done'); break;
+      case 'r-snooze': ringDone('snooze'); break;
+      case 'r-dismiss': ringDone('dismiss'); break;
+      case 'i-answer': if (ring) startCall(ring.brief || 'manual', ring); break;
+      case 'i-later': ringDone('later'); break;
+      case 'b-speaker': if (call) { call.speaker = !call.speaker; el.classList.toggle('on', call.speaker); try { N.setSpeaker(call.speaker); } catch (er) { } } break;
+      case 'b-talk': callTalk(); break;
+      case 'k-pause': case 'b-pause': if (sp && sp.paused) resumeSpeech(); else pauseSpeech(); break;
+      case 'c-today': calYear = false; selDay = today(); viewMonth = new Date(); viewMonth.setDate(1); renderCalendar(); break;
+      case 'b-plan': endCall(); break;
+      case 'b-end': endCall(); break;
+      case 'toast-undo':
+        if (undoSnap) {
+          const u = JSON.parse(undoSnap);
+          S.tasks = u.tasks || []; S.trash = u.trash || [];
+          undoSnap = null; commit(); $('#toast').classList.remove('on');
+          if (cur === 'list' && !(listOpen && findTask(listOpen.id))) goBack();
+        }
+        break;
+      case 'st-preview': previewVoice(); break;
+      case 'sy-in': syncAction('in', '#sy-email', '#sy-pw', '#sy-msg'); break;
+      case 'sy-up': syncAction('up', '#sy-email', '#sy-pw', '#sy-msg'); break;
+      case 'sy-reset': syncAction('reset', '#sy-email', '#sy-pw', '#sy-msg'); break;
+      case 'sy-out': EasySync.signOut().then(() => { toast('Signed out. Your plan stays on this device'); syncRefresh(); }); break;
+      case 'w-in': syncAction('in', '#w-email', '#w-pw', '#w-msg'); break;
+      case 'w-up': syncAction('up', '#w-email', '#w-pw', '#w-msg'); break;
+      case 'w-skip': try { localStorage.setItem('easyai-skipsync', '1'); } catch (er) { } $('#welcome').classList.remove('on'); break;
+      case 'st-voicereset':
+        S.settings.voice = JSON.parse(JSON.stringify(DEF.voice));
+        applyVoice(false);
+        toast('Voice reset to default');
+        setTimeout(() => { if ($('#voicebox')) $('#voicebox').innerHTML = voiceHtml(); }, 600);
+        break;
+      case 'st-test': testConnection(); break;
+      case 'st-keysave': {
+        const v = $('#st-key').value.trim();
+        if (v && !/^sk-ant-/.test(v)) { $('#st-keystat').className = 'status bad'; $('#st-keystat').textContent = 'That doesn\'t look like a Claude key. It starts with sk-ant-'; break; }
+        try { N.setApiKey(v); } catch (er) { }
+        convo = [];
+        renderSettings();
+        toast(v ? 'API key saved' : 'API key removed');
+        if (v) testConnection();
+        break;
+      }
+      case 'q-save': saveQuick(); break;
+      case 'l-back': case 'h-back': goBack(); break;
+      case 'l-details': { const t = listOpen && findTask(listOpen.id); if (t) openEditor(t, listOpen.day); break; }
+      case 'l-meta': { const t = listOpen && findTask(listOpen.id); if (t) openQuick(listOpen.day, t, true); break; }
+      case 'l-rename': renameFromList(); break;
+      case 'l-add': openAddStep(); break;
+      case 'l-addsave': addStepFromInput(true); break;
+      case 'l-delete': {
+        const t = listOpen && findTask(listOpen.id);
+        if (!t) break;
+        if (t.repeat) { openRowMenu(t, listOpen.day); break; }
+        snapshot(); deleteTask(t); goBack(); commit('Deleted ' + t.title + ' · in History', true);
+        break;
+      }
+      case 'st-history': show('history'); break;
+      case 'h-empty':
+        if (emptyArmed > Date.now()) { S.trash = []; emptyArmed = 0; save(); renderHistory(); toast('History emptied'); }
+        else { emptyArmed = Date.now() + 4000; renderHistory(); setTimeout(() => { if (cur === 'history') renderHistory(); }, 4100); }
+        break;
+      case 'r-delete': deleteFromMenu(false); break;
+      case 'r-deleteall': deleteFromMenu(true); break;
+      case 'r-editfull': { const t = menuFor && findTask(menuFor.id), d = menuFor && menuFor.day; closeRowMenu(); if (t) openEditor(t, d); break; }
+      case 'q-time': if (!quick) break; quick.timeOn = true; qWheel(!qWheelOn()); break;
+      case 'q-notime': if (!quick) break; if (qWheelOn()) qWheel(false); quick.timeOn = false; qText(); break;
+      case 'q-chev': { const open = $('#q-more').classList.toggle('hide') === false; el.classList.toggle('open', open); el.setAttribute('aria-expanded', open); if (open) qText(); break; }
+      case 'e-notime': setTimeOn(false); break;
+      case 'e-settime': setTimeOn(true); setWheelTime(nextHour()); break;
+      case 'e-delete': {
+        const t = editing && findTask(editing.id);
+        if (t) { snapshot(); deleteTask(t); closeEditor(); commit('Deleted ' + t.title + ' · in History', true); if (cur === 'list') goBack(); }
+        break;
+      }
+      default: break;
+    }
+  });
+  $('#sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') closeEditor(); });
+  $('#movesheet').addEventListener('click', (e) => { if (e.target.id === 'movesheet') closeMove(); });
+  $('#quick').addEventListener('click', (e) => { if (e.target.id === 'quick') closeQuick(); });
+  $('#rowmenu').addEventListener('click', (e) => { if (e.target.id === 'rowmenu') closeRowMenu(); });
+  $('#q-what').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); saveQuick(); } });
+  $('#l-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addStepFromInput(true); } if (e.key === 'Escape') { $('#l-input').value = ''; $('#l-input').blur(); } });
+  $('#l-input').addEventListener('blur', () => { setTimeout(() => { if (document.activeElement !== $('#l-input') && !$('#l-addrow').classList.contains('hide')) addStepFromInput(false); }, 120); });
+  $('#l-addsave').addEventListener('pointerdown', (e) => e.preventDefault());
+  ['#q-date', '#q-remind', '#q-repeat'].forEach((q) => $(q).addEventListener('change', qText));
+  $('#e-date').addEventListener('change', dayText);
+  $('#e-remind').addEventListener('change', chipText);
+  $('#e-repeat').addEventListener('change', chipText);
+  $('#e-date').addEventListener('input', dayText);
+  $('#m-date').addEventListener('change', (e) => { if (e.target.value) doMove(e.target.value); });
+  $('#e-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const title = $('#e-what').value.trim();
+    if (!title) { $('#e-err').textContent = 'Give it a name.'; return; }
+    const date = $('#e-date').value || today();
+    const time = timeOn ? wheelTime() : '';
+    const remind = $('#e-remind').value;
+    const f = { title, date, time, remind: time ? (remind === '' ? -1 : Number(remind)) : null, repeat: $('#e-repeat').value || null };
+    snapshot();
+    let t = editing && findTask(editing.id);
+    if (t) updateTask(t, f); else t = addTask(f);
+    const timeOnly = $('#sheet').classList.contains('timeonly');
+    closeEditor();
+    commit(timeOnly ? (t.time ? 'Moved to ' + fmt12(t.time) : 'Now any time') : t.time && t.remind != null ? `Saved. Alarm ${remindLabel(t.remind).replace('Alarm ', '')}` : 'Saved', false);
+  });
+  $('#k-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); const v = e.target.value; e.target.value = ''; convoMode = false; sendTalk(v); } });
+  document.addEventListener('input', (e) => {
+    const id = e.target.id;
+    if (id === 'st-rate') $('#st-ratev').textContent = Number(e.target.value).toFixed(2) + '×';
+    if (id === 'st-pitch') $('#st-pitchv').textContent = Number(e.target.value).toFixed(2);
+  });
+  document.addEventListener('change', (e) => {
+    const id = e.target.id;
+    if (id === 'st-chime') { S.settings.chime = e.target.value; save(); try { N.previewSound(e.target.value, false); } catch (er) { } }
+    if (id === 'st-ring') { S.settings.ringtone = e.target.value; save(); try { N.previewSound(e.target.value, true); } catch (er) { } }
+    if (id === 'st-gm') { S.settings.greetMorning = e.target.value.slice(0, 60); save(); renderToday(); }
+    if (id === 'st-ge') { S.settings.greetEvening = e.target.value.slice(0, 60); save(); }
+    if (id === 'st-voice') { S.settings.voice.name = e.target.value; applyVoice(true); }
+    if (id === 'st-engine') { S.settings.voice.engine = e.target.value; S.settings.voice.name = ''; applyVoice(false); toast('Switching voice engine…'); }
+    if (id === 'st-rate') { S.settings.voice.rate = Number(e.target.value); applyVoice(true); }
+    if (id === 'st-pitch') { S.settings.voice.pitch = Number(e.target.value); applyVoice(true); }
+    if (id === 'st-morning' && validTime(e.target.value)) { S.settings.morning = normTime(e.target.value); save(); toast('Morning check-in at ' + fmt12(S.settings.morning)); }
+    if (id === 'st-evening' && validTime(e.target.value)) { S.settings.evening = normTime(e.target.value); save(); toast('Evening check-out at ' + fmt12(S.settings.evening)); }
+    if (id === 'st-remind') { S.settings.defaultRemind = Number(e.target.value); save(); }
+    if (id === 'st-keep') { S.settings.keepDays = Number(e.target.value) || 30; purgeTrash(); save(); renderSettings(); }
+    if (id === 'st-name') { S.settings.name = e.target.value.trim().slice(0, 30); save(); }
+  });
+
+  // logos
+  function logoHtml(n) {
+    const r = Math.round(n * 0.28);
+    const img = Math.round(n * 0.9);
+    return `<span class="logo" style="width:${n}px;height:${n}px;border-radius:${r}px"><img src="logo-mark.png" width="${img}" height="${img}" alt=""></span>`;
+  }
+  $$('[data-logo]').forEach((el) => { el.outerHTML = logoHtml(Number(el.dataset.logo)); });
+
+  // ---------- called by the phone ----------
+  window.EasyAI = {
+    openRing,
+    back,
+    onResume() {
+      load();
+      try { if (window.EasySync) EasySync.push(S); } catch (e) { }
+      if (cur === 'today') renderToday();
+      else if (cur === 'calendar') renderCalendar();
+      else if (cur === 'settings') renderSettings();
+      else if (cur === 'list') { if (listOpen && findTask(listOpen.id)) renderList(); else goBack(); }
+      else if (cur === 'history') renderHistory();
+    },
+    onPermissions() { if (cur === 'settings') renderSettings(); if (cur === 'today') renderSetupCard(); },
+    onVoices() { if (cur === 'settings' && $('#voicebox')) $('#voicebox').innerHTML = voiceHtml(); },
+    onTheme() { applyTheme(); },
+    getState() { return S; },
+    applyRemote(tasks, settings, u) {
+      if (tasks) S.tasks = tasks.filter((t) => t && t.id && validDate(t.date));
+      if (settings) {
+        ['name', 'morning', 'evening', 'morningOn', 'eveningOn', 'defaultRemind', 'voiceReplies', 'greetMorning', 'greetEvening', 'tone', 'brief', 'chime', 'ringtone']
+          .forEach((k) => { if (settings[k] !== undefined) S.settings[k] = k === 'brief' ? Object.assign({}, DEF.brief, settings[k]) : settings[k]; });
+        S.settings._u = u || Date.now();
+      }
+      save();
+      renderAll();
+      if (cur === 'settings' && settings) renderSettings();
+    },
+    onTalkLaunch() { startLaunch('talk'); },
+    onLaunch(mode) { startLaunch(mode); },
+    answerRing() { if (cur === 'incoming' && ring) startCall(ring.brief || 'manual', ring); },
+    onSpeak(type, id) { if (type === 'done') onSpoken(id); },
+    onClaudeEvent(id, ev) {
+      const st = streams[id];
+      if (!st || !ev) return;
+      if (ev.type === 'content_block_start') {
+        const b = Object.assign({}, ev.content_block);
+        if (b.type === 'text') b.text = b.text || '';
+        if (b.type === 'thinking') { b.thinking = b.thinking || ''; b.signature = b.signature || ''; }
+        if (b.type === 'tool_use') { b.input = {}; st.json[ev.index] = ''; }
+        st.msg.content[ev.index] = b;
+      } else if (ev.type === 'content_block_delta') {
+        const b = st.msg.content[ev.index];
+        if (!b || !ev.delta) return;
+        if (ev.delta.type === 'text_delta') { b.text += ev.delta.text || ''; if (st.onText && ev.delta.text) st.onText(ev.delta.text); }
+        else if (ev.delta.type === 'input_json_delta') st.json[ev.index] += ev.delta.partial_json || '';
+        else if (ev.delta.type === 'thinking_delta') b.thinking = (b.thinking || '') + (ev.delta.thinking || '');
+        else if (ev.delta.type === 'signature_delta') b.signature = (b.signature || '') + (ev.delta.signature || '');
+      } else if (ev.type === 'content_block_stop') {
+        const b = st.msg.content[ev.index];
+        if (b && b.type === 'tool_use') { try { b.input = st.json[ev.index] ? JSON.parse(st.json[ev.index]) : {}; } catch (e) { b.input = {}; } }
+      } else if (ev.type === 'message_delta') {
+        if (ev.delta && ev.delta.stop_reason) st.msg.stop_reason = ev.delta.stop_reason;
+      } else if (ev.type === 'error') st.err = ev.error || { type: 'error' };
+    },
+    onClaudeEnd(id, status, text) {
+      const st = streams[id];
+      if (!st) return;
+      delete streams[id];
+      if (status === 200 && !st.err) { st.msg.content = st.msg.content.filter(Boolean); st.resolve({ status: 200, json: st.msg }); return; }
+      let json = null; try { json = JSON.parse(text); } catch (e) { }
+      if (!json && st.err) json = { error: st.err };
+      st.resolve({ status: status === 200 ? 529 : status, json });
+    },
+    onListen(ev) { if (listenHandler) listenHandler(ev); },
+    onClaude(id, status, text) {
+      const f = claudeWaiters[id];
+      if (!f) return;
+      delete claudeWaiters[id];
+      let json = null; try { json = JSON.parse(text); } catch (e) { }
+      f({ status, json });
+    }
+  };
+
+  // ---------- start ----------
+  load();
+  try { N.setVoice(JSON.stringify(S.settings.voice)); } catch (e) { }
+  applyTheme();
+  if (window.EasySync) EasySync.onChange(syncRefresh);
+  if (WEB) {
+    let lastW = null;
+    window.addEventListener('resize', () => { const w = wide(); if (w !== lastW) { lastW = w; show(cur, false); } });
+    document.addEventListener('keydown', (e) => {
+      const t = e.target;
+      if (e.key === 'Escape' && !$('#welcome.on')) { if (t && t.blur) t.blur(); back(); return; }
+      if (e.ctrlKey || e.metaKey || e.altKey || (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable))) return;
+      if (['ring', 'incoming', 'call'].includes(cur) || $('#welcome.on')) return;
+      if ((e.key === 'n' || e.key === 'N') && cur !== 'talk') { e.preventDefault(); openQuick(base === 'calendar' ? selDay : today()); }
+      if (e.key === 't' || e.key === 'T') { e.preventDefault(); if (cur !== 'talk') openTalk(); setTimeout(() => { if (cur === 'talk' && !listenHandler) talkListen(); }, 120); }
+    });
+  }
+  if (WEB) {
+    document.documentElement.classList.add('web');
+    let skip = false; try { skip = localStorage.getItem('easyai-skipsync') === '1'; } catch (e) { }
+    setTimeout(() => { if (syncInfo().available && !syncInfo().signedIn && !skip && $('#welcome')) $('#welcome').classList.add('on'); }, 1500);
+  }
+  let mode0 = ''; try { mode0 = N.launchMode ? N.launchMode() : ''; } catch (e) { }
+  show('today', false);
+  if (mode0) startLaunch(mode0);
+  setInterval(() => { if (cur === 'today') renderToday(); }, 60000);
+  let pend = ''; try { pend = N.takePendingRing(); } catch (e) { }
+  if (pend) { try { openRing(JSON.parse(pend)); } catch (e) { } }
+  if (WEB && /[?&]talk=1/.test(location.search)) { openTalk(); try { history.replaceState(null, '', location.pathname); } catch (e) { } }
+
+  // ---------- browser preview stand-in for the phone ----------
+  function makeMockNative() {
+    const ls = (() => { try { return window.localStorage; } catch (e) { return null; } })();
+    let mem = '', key = '';
+    return {
+      loadState: () => (ls ? ls.getItem('easyai') : mem) || '',
+      saveState: (j) => { if (ls) ls.setItem('easyai', j); else mem = j; },
+      takePendingRing: () => '',
+      ringAction: () => {}, stopRinging: () => {}, ringClosed: () => {}, setStatusBar: () => {},
+      canSpeak: () => true,
+      speak: (t, id) => setTimeout(() => window.EasyAI.onSpeak('done', id), Math.min(6000, 300 + t.length * 30)),
+      speakQueued: (() => { let q = [], timer = null; const next = () => { const it = q.shift(); if (!it) { timer = null; return; } timer = setTimeout(() => { window.EasyAI.onSpeak('done', it.id); next(); }, Math.min(3000, 200 + it.t.length * 25)); };
+        const f = (t, id, first) => { if (first) { clearTimeout(timer); timer = null; q = []; } q.push({ t, id }); if (!timer) next(); };
+        f.stop = () => { clearTimeout(timer); timer = null; q = []; }; window.__mockSpeech = f; return f; })(),
+      stopSpeaking: () => { window.__mockSpeech && window.__mockSpeech.stop(); }, pauseSpeaking: () => { window.__mockSpeech && window.__mockSpeech.stop(); }, setSpeaker: () => {},
+      listen: () => setTimeout(() => window.EasyAI.onListen({ type: 'error', code: 'unavailable' }), 300),
+      stopListening: () => {},
+      hasApiKey: () => !!key, apiKeyHint: () => key ? key.slice(0, 7) + '…' : '', setApiKey: (k) => { key = k; },
+      askClaude: (b, id) => setTimeout(() => window.EasyAI.onClaude(id, -1, '{"error":{"type":"no_key"}}'), 200),
+      permissions: () => JSON.stringify({ notifications: true, exactAlarm: true, fullScreen: true, battery: false, mic: true }),
+      fixPermission: () => {}, testRing: () => {}, upcoming: () => '[]', setScreen: () => {},
+      setVoice: () => {}, systemDark: () => window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches, previewSound: () => {}, launchMode: () => '', finishTalk: () => {}, isLocked: () => false,
+      voiceList: () => JSON.stringify({ engine: 'com.google.android.tts', current: 'en-gb-x-gbd-local', engines: [{ name: 'com.google.android.tts', label: 'Speech Services by Google' }, { name: 'com.samsung.SMT', label: 'Samsung text-to-speech engine' }],
+        voices: [{ name: 'en-gb-x-gbd-local', label: 'British English · Voice A · Natural' }, { name: 'en-us-x-iol-local', label: 'American English · Voice A · Natural' }, { name: 'en-in-x-ena-local', label: 'Indian English · Voice A' }] })
+    };
+  }
+})();
