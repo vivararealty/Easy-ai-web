@@ -2089,6 +2089,28 @@ ${planForAI()}`;
       if (['ring', 'incoming', 'call'].includes(cur) || $('#welcome.on')) return;
       if ((e.key === 'n' || e.key === 'N') && cur !== 'talk') { e.preventDefault(); openQuick(base === 'calendar' ? selDay : today()); }
       if (e.key === ' ') { e.preventDefault(); if (cur !== 'talk') openTalk(); setTimeout(() => { if (cur === 'talk' && !listenHandler) talkListen(); }, 120); }
+      // Arrow left/right: change day (like swiping)
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        if (cur !== 'today' && cur !== 'calendar') return;
+        e.preventDefault();
+        const go = e.key === 'ArrowRight' ? 1 : -1;
+        const baseDay = cur === 'today' ? today() : selDay;
+        selDay = addDays(baseDay, go);
+        const p = parse(selDay);
+        viewMonth = new Date(p.getFullYear(), p.getMonth(), 1);
+        calYear = false;
+        if (cur !== 'calendar') { stack.length = 0; show('calendar', false); } else renderCalendar();
+        // slide animation on the plan list
+        const list = $('#c-plan');
+        list.style.transition = 'none';
+        list.style.transform = `translateX(${go > 0 ? 60 : -60}px)`;
+        list.style.opacity = '0';
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          list.style.transition = 'transform .18s ease, opacity .18s ease';
+          list.style.transform = '';
+          list.style.opacity = '';
+        }));
+      }
     });
   }
   if (WEB) {
