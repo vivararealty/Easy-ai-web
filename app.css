@@ -452,23 +452,25 @@ html.dark .wcard{background:#1b1c23}
 /* ---------- computer layout ---------- */
 .navbrand,.navfoot{display:none}
 kbd{font:700 12px Figtree,sans-serif;background:var(--hi);color:var(--blue);border-radius:6px;padding:1px 6px}
+.navutils{display:none}
 @media (min-width:900px){
-  html.web #app{display:grid;grid-template-columns:232px minmax(0,1fr) minmax(0,1fr);grid-template-rows:100%;height:100%}
+  html.web .navsettings{display:none}
+  html.web #app{display:grid;grid-template-columns:220px minmax(0,1fr);grid-template-rows:100%;height:100%}
   html.web #nav{grid-column:1;grid-row:1;display:flex!important;flex-direction:column;align-items:stretch;gap:4px;padding:22px 14px;border-top:0;border-right:1px solid var(--line);background:#fff;text-align:left}
   html.web .navbrand{display:flex;align-items:center;gap:10px;padding:0 10px 18px;font-size:19px;color:var(--blue)}
   html.web #nav button[data-nav]{flex-direction:row;justify-content:flex-start;gap:12px;font-size:15px;padding:0 12px;min-height:46px;border-radius:12px}
   html.web #nav button[data-nav].on{background:var(--hi)}
-  html.web .navfoot{display:flex;flex-direction:column;gap:12px;margin-top:auto}
+  html.web .navfoot{display:flex;flex-direction:column;gap:10px;margin-top:auto}
   html.web #nav .navtalk{color:#fff;flex-direction:row;display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;border-radius:24px;background:var(--blue);color:#fff;font-weight:800;font-size:15px}
-  html.web .keys{font-size:12px;color:var(--mute);text-align:center;line-height:1.8}
+  html.web .keys{font-size:11px;color:var(--mute);text-align:center;line-height:1.6}
+  html.web .navutils{display:flex;align-items:center;justify-content:center;gap:8px;padding:4px 0 2px}
+  html.web .navutils .gear{display:flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:50%;background:transparent;color:var(--mute);border:0;cursor:pointer;transition:background .15s,color .15s}
+  html.web .navutils .gear:hover{background:var(--hi);color:var(--ink)}
   html.web .screen{grid-row:1;position:relative;min-width:0}
-  html.web #s-today{grid-column:2;border-right:1px solid var(--line)}
-  html.web #s-calendar{grid-column:3}
-  html.web #s-settings,html.web #s-list,html.web #s-history{grid-column:2 / span 2}
-  html.web #s-settings .scroll>*,html.web #s-list .scroll>*,html.web #s-history .scroll>*{max-width:720px;margin-left:auto;margin-right:auto}
-  html.web:not(.pair) #s-today,html.web:not(.pair) #s-calendar{grid-column:2 / span 2}
+  html.web #s-today,html.web #s-calendar,html.web #s-settings,html.web #s-list,html.web #s-history{grid-column:2}
+  html.web #s-settings .scroll>*,html.web #s-list .scroll>*,html.web #s-history .scroll>*,html.web #s-today .scroll>*,html.web #s-calendar .scroll>*{max-width:680px;margin-left:auto;margin-right:auto}
   html.web .top{padding:26px 32px 22px}
-  html.web .plan{padding:16px 32px 120px}
+  html.web .plan{padding:16px 32px 60px}
   html.web .calhead{padding:26px 28px 14px}
   html.web .grid{padding:0 24px}
   html.web .calplan{padding:18px 28px 80px}
@@ -477,15 +479,15 @@ kbd{font:700 12px Figtree,sans-serif;background:var(--hi);color:var(--blue);bord
   html.web #s-talk.on{position:fixed;top:0;right:0;bottom:0;width:440px;z-index:30;box-shadow:-20px 0 60px rgba(22,24,29,.25)}
   /* ringing and calls as a centred phone-sized card */
   html.web #s-ring.on,html.web #s-incoming.on,html.web #s-call.on{position:fixed;z-index:35;top:50%;left:50%;width:420px;height:min(820px,92vh);transform:translate(-50%,-50%);border-radius:28px;box-shadow:0 0 0 100vmax rgba(22,24,29,.45),0 30px 80px rgba(0,0,0,.35)}
-  /* small panels centred */
+  /* modals centred */
   html.web #sheet,html.web #quick,html.web #movesheet,html.web #rowmenu{align-items:center;justify-content:center}
-  html.web .sheet,html.web .qcard,html.web .rmcard{max-width:480px;border-radius:22px}
+  html.web .sheet,html.web .qcard,html.web .rmcard{max-width:460px;border-radius:22px;box-shadow:0 20px 60px rgba(22,24,29,.25)}
+  html.web #quick{background:rgba(22,24,29,.25)}
   html.web #toast{left:auto;right:28px;bottom:28px;width:360px}
   html.dark.web #nav{background:#121318}
   html.dark.web #nav .navtalk{background:#4a7fc1}
+  html.dark.web .navutils .gear{color:#666}
+  html.dark.web .navutils .gear:hover{background:#2a2c35;color:#ccc}
   html.web .top .brand{display:none}
   html.web .fabwrap{display:none}
-  html.web .plan{padding-bottom:40px}
-  html.web .pairtoday .addbtn{display:none}
-  html.web #quick{background:rgba(22,24,29,.25)}
 }

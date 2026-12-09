@@ -334,25 +334,28 @@
   let cur = 'today';
   const stack = [];
   // On a computer screen, Today and Calendar sit side by side and Talk opens as a side panel.
-  const wide = () => WEB && !!window.matchMedia && matchMedia('(min-width: 900px)').matches;
+  const desk = () => WEB && !!window.matchMedia && matchMedia('(min-width: 900px)').matches;
+  const wide = desk; // alias
   let base = 'today';
   function show(name, push) {
     if (push !== false && cur !== name && !['ring', 'incoming'].includes(cur)) stack.push(cur);
     cur = name;
     const OVER = ['talk', 'ring', 'incoming', 'call'];
     if (!OVER.includes(name)) base = name;
-    const W = wide();
+    const W = desk();
     const visible = new Set([name]);
-    if (W) {
-      const under = OVER.includes(name) ? base : name;
-      if (['today', 'calendar'].includes(under)) { visible.add('today'); visible.add('calendar'); } else visible.add(under);
-    }
+    // Desktop: each screen shows alone (no pair), overlays float on top of base
+    if (W && OVER.includes(name)) visible.add(base);
     $$('.screen').forEach((s) => s.classList.toggle('on', visible.has(s.id.slice(2))));
     document.documentElement.classList.toggle('wide', W);
-    document.documentElement.classList.toggle('pair', W && visible.has('today') && visible.has('calendar'));
-    $('#nav').classList.toggle('hide', !W && !['today', 'calendar', 'settings'].includes(name));
+    document.documentElement.classList.remove('pair');
+    if (W) {
+      $('#nav').classList.remove('hide');
+    } else {
+      $('#nav').classList.toggle('hide', !['today', 'calendar', 'settings'].includes(name));
+    }
     const navOn = { history: 'settings', list: 'today' }[base] || base;
-    $$('#nav button').forEach((b) => b.classList.toggle('on', b.dataset.nav === (W ? navOn : name)));
+    $$('#nav button[data-nav]').forEach((b) => b.classList.toggle('on', b.dataset.nav === (W ? navOn : name)));
     const bar = (isDark ? BAR_DARK : BAR_LIGHT)[name] || BAR_LIGHT.today;
     try { N.setStatusBar(bar[0], bar[1]); } catch (e) { }
     try { N.setScreen(name); } catch (e) { }
@@ -508,14 +511,7 @@
     $('#c-daydate').textContent = sd.getDate() + ' ' + MON[sd.getMonth()];
     const list = tasksOn(selDay);
     $('#c-list').innerHTML = list.length ? rowsHtml(list, selDay, null) : '<div class="empty">Nothing planned for this day.</div>';
-    // computer: today is already beside the calendar, so don't show it twice
-    const pairToday = document.documentElement.classList.contains('pair') && selDay === td;
-    $('#c-plan').classList.toggle('pairtoday', pairToday);
-    if (pairToday) {
-      $('#c-dayname').textContent = 'Pick a day';
-      $('#c-daydate').textContent = '';
-      $('#c-list').innerHTML = '<div class="empty">Click any date to see its plan here. Today is on the left.</div>';
-    }
+    $('#c-plan').classList.remove('pairtoday');
   }
 
   // ---------- settings ----------
@@ -759,7 +755,7 @@
   document.addEventListener('pointerdown', (e) => {
     if (e.target.closest('input,select,textarea,.wheel,#quick,#sheet,#movesheet,#rowmenu')) { swipeState = null; return; }
     const month = e.target.closest('#c-grid,#c-year,.calhead');
-    const list = month ? null : e.target.closest('#s-today .plan,#c-plan');
+    const list = month ? null : e.target.closest('#s-today .plan,#s-today .top,#c-plan');
     const zone = month ? (calYear ? $('#c-year') : $('#c-grid')) : list;
     swipeState = zone ? { list: zone, month: !!month, x: e.clientX, y: e.clientY, dx: 0, active: false, id: e.pointerId } : null;
   }, true);
@@ -1082,9 +1078,8 @@
   }
 
   function renderAll() {
-    const pair = document.documentElement.classList.contains('pair');
-    if (cur === 'today' || pair) renderToday();
-    if (cur === 'calendar' || pair) renderCalendar();
+    if (cur === 'today') renderToday();
+    if (cur === 'calendar') renderCalendar();
     if (cur === 'list') renderList();
     if (cur === 'history') renderHistory();
   }
@@ -1508,7 +1503,7 @@ ${planForAI()}`;
       show('today', false);
       return;
     }
-    show(wide() ? base : (stack.pop() || 'today'), false);
+    show(stack.pop() || base || 'today', false);
   }
   let convoMode = false;
   const BYE = /^(no(pe)?|nothing( else)?|stop|bye|goodbye|thanks?( you)?|ok(ay)?,? thanks?|end)[.!]?$|\b(that'?s all|that is all|that'?s it|nothing else|no thanks|bye|goodbye|i'?m (good|done|okay)|see you|talk later)\b/i;
@@ -1856,6 +1851,7 @@ ${planForAI()}`;
       case 't-briefme': startCall('manual', null); break;
       case 'n-talk': openTalk(); setTimeout(() => { if (cur === 'talk' && !listenHandler) talkListen(); }, 120); break;
       case 'w-install': if (installEvt) { installEvt.prompt(); installEvt = null; renderSettings(); } break;
+      case 'n-theme': S.settings.theme = isDark ? 'light' : 'dark'; save(); applyTheme(); show(cur, false); break;
       case 't-talk': openTalk(); setTimeout(() => { if (cur === 'talk' && !listenHandler) talkListen(); }, 120); break;
       case 't-fix': stack.length = 0; show('settings', false); setTimeout(() => { const p = $('#perm-sec'); if (p) p.scrollIntoView(); }, 50); break;
       case 'c-prev': viewMonth = calYear ? new Date(viewMonth.getFullYear() - 1, viewMonth.getMonth(), 1) : new Date(viewMonth.getFullYear(), viewMonth.getMonth() - 1, 1); renderCalendar(); break;
@@ -2092,7 +2088,7 @@ ${planForAI()}`;
       if (e.ctrlKey || e.metaKey || e.altKey || (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable))) return;
       if (['ring', 'incoming', 'call'].includes(cur) || $('#welcome.on')) return;
       if ((e.key === 'n' || e.key === 'N') && cur !== 'talk') { e.preventDefault(); openQuick(base === 'calendar' ? selDay : today()); }
-      if (e.key === 't' || e.key === 'T') { e.preventDefault(); if (cur !== 'talk') openTalk(); setTimeout(() => { if (cur === 'talk' && !listenHandler) talkListen(); }, 120); }
+      if (e.key === ' ') { e.preventDefault(); if (cur !== 'talk') openTalk(); setTimeout(() => { if (cur === 'talk' && !listenHandler) talkListen(); }, 120); }
     });
   }
   if (WEB) {
