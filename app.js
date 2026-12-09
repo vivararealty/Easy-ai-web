@@ -2117,6 +2117,33 @@ ${planForAI()}`;
     document.documentElement.classList.add('web');
     let skip = false; try { skip = localStorage.getItem('easyai-skipsync') === '1'; } catch (e) { }
     setTimeout(() => { if (syncInfo().available && !syncInfo().signedIn && !skip && $('#welcome')) $('#welcome').classList.add('on'); }, 1500);
+    // Listen for service worker update and show a banner
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', (e) => {
+        if (e.data && e.data.type === 'update') {
+          const t = $('#toast');
+          t.textContent = '';
+          const sp = document.createElement('span');
+          sp.textContent = 'New update available';
+          const btn = document.createElement('button');
+          btn.textContent = 'Update';
+          btn.style.cssText = 'background:#fff;color:var(--ink);border:0;border-radius:8px;padding:6px 14px;font:700 14px Figtree,sans-serif;cursor:pointer';
+          btn.onclick = () => location.reload();
+          t.appendChild(sp);
+          t.appendChild(btn);
+          t.classList.add('on');
+        }
+      });
+      // Also check for waiting SW on page load (in case update arrived while closed)
+      navigator.serviceWorker.ready.then((reg) => {
+        reg.addEventListener('updatefound', () => {
+          const nw = reg.installing;
+          if (nw) nw.addEventListener('statechange', () => {
+            if (nw.state === 'activated') location.reload();
+          });
+        });
+      });
+    }
   }
   let mode0 = ''; try { mode0 = N.launchMode ? N.launchMode() : ''; } catch (e) { }
   show('today', false);
