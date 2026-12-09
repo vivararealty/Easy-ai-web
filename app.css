@@ -454,7 +454,7 @@ html.dark .wcard{background:#1b1c23}
 kbd{font:700 12px Figtree,sans-serif;background:var(--hi);color:var(--blue);border-radius:6px;padding:1px 6px}
 .navutils{display:none}
 @media (min-width:900px){
-  html.web .navsettings{display:none}
+  html.web #nav .navsettings{display:none!important}
   html.web #app{display:grid;grid-template-columns:220px minmax(0,1fr);grid-template-rows:100%;height:100%}
   html.web #nav{grid-column:1;grid-row:1;display:flex!important;flex-direction:column;align-items:stretch;gap:4px;padding:22px 14px;border-top:0;border-right:1px solid var(--line);background:#fff;text-align:left}
   html.web .navbrand{display:flex;align-items:center;gap:10px;padding:0 10px 18px;font-size:19px;color:var(--blue)}
