@@ -505,7 +505,11 @@ kbd{font:700 12px Figtree,sans-serif;background:var(--hi);color:var(--blue);bord
   /* list screen as modal on desktop */
   html.web #s-list{background:transparent}
   html.web #s-list.on{position:fixed;z-index:25;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(22,24,29,.3);backdrop-filter:blur(2px)}
-  html.web #s-list .scroll{width:520px;max-height:min(780px,88vh);overflow-y:auto;border-radius:22px;box-shadow:0 20px 60px rgba(0,0,0,.2);background:#fff}
+  html.web #s-list .scroll{width:480px;max-height:min(780px,88vh);overflow-y:auto;border-radius:18px;box-shadow:0 20px 60px rgba(0,0,0,.2);background:#fff;padding:20px 24px 24px}
+  html.web #s-list .lbar,html.web #s-list #l-meta,html.web #s-list #l-prog,html.web #s-list #l-hint,html.web #s-list #l-delete{display:none}
+  html.web #s-list .ltitle{padding:0 0 6px}
+  html.web #s-list .lhead{padding:0}
+  html.web #s-list .lbody{padding:0}
   html.dark.web #s-list .scroll{background:#1a1b22}
   /* modals centred */
   html.web #sheet,html.web #quick,html.web #movesheet,html.web #rowmenu{align-items:center;justify-content:center}
