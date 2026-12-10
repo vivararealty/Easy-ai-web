@@ -314,7 +314,7 @@ h1,h2,p{margin:0}
 /* swipe zones fill the screen, so a swipe works in the empty space too */
 #s-today .scroll,#s-calendar .scroll{display:flex;flex-direction:column}
 #s-today .plan,.calplan{flex:1 0 auto}
-.plan,.calplan,#c-grid,#c-year,.calhead{touch-action:pan-y}
+.plan,.calplan,#c-grid,#c-year,.calhead{touch-action:pan-y;-webkit-user-select:none;user-select:none}
 
 /* checklist progress on a row */
 .minibar{display:inline-block;width:44px;height:5px;border-radius:3px;background:var(--line);overflow:hidden;margin-left:4px}

@@ -359,6 +359,8 @@
     const bar = (isDark ? BAR_DARK : BAR_LIGHT)[name] || BAR_LIGHT.today;
     try { N.setStatusBar(bar[0], bar[1]); } catch (e) { }
     try { N.setScreen(name); } catch (e) { }
+    // Clean up desktop title input when leaving list
+    if (name !== 'list') { const ti = $('#l-titleinput'); if (ti) { ti.blur(); ti.remove(); $('#l-title').classList.remove('hide'); $('#l-rename').classList.remove('hide'); } }
     if (name === 'settings') renderSettings();
     if (visible.has('calendar')) renderCalendar();
     if (visible.has('today')) renderToday();
@@ -991,7 +993,30 @@
     if (!t) return;
     if (!t.repeat) listOpen.day = t.date;
     const day = listOpen.day;
-    if (!$('#l-titleinput')) $('#l-title').textContent = t.title;
+    if (desk() && !$('#l-titleinput')) {
+      // Desktop: always-editable title input
+      const input = document.createElement('input');
+      input.id = 'l-titleinput';
+      input.value = t.title;
+      input.maxLength = 140;
+      input.setAttribute('enterkeyhint', 'done');
+      input.setAttribute('aria-label', 'Reminder title');
+      $('#l-title').classList.add('hide');
+      $('#l-rename').classList.add('hide');
+      $('#l-title').after(input);
+      let saving = false;
+      const save_ = () => {
+        if (saving) return; saving = true;
+        const v = input.value.trim();
+        if (v && v !== t.title) { snapshot(); updateTask(t, { title: v }); commit('Renamed', true); }
+      };
+      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); input.blur(); } });
+      input.addEventListener('blur', save_);
+    } else if (!desk()) {
+      if (!$('#l-titleinput')) $('#l-title').textContent = t.title;
+    } else {
+      $('#l-titleinput').value = t.title;
+    }
     const meta = [friendlyDay(day).replace(/^(Today|Tomorrow|Yesterday), .*/, '$1') + (t.time ? ', ' + fmt12full(t.time) : ', any time')];
     if (t.time && t.remind != null) meta.push(remindLabel(t.remind));
     if (repeatLabel(t)) meta.push(repeatLabel(t));
