@@ -471,7 +471,14 @@ kbd{font:700 12px Figtree,sans-serif;background:var(--hi);color:var(--blue);bord
   html.web .navutils .gear:hover{background:var(--hi);color:var(--ink)}
   html.web .screen{grid-row:1;position:relative;min-width:0}
   html.web #s-today,html.web #s-calendar,html.web #s-settings,html.web #s-list,html.web #s-history{grid-column:2}
-  html.web #s-settings .scroll>*,html.web #s-list .scroll>*,html.web #s-history .scroll>*,html.web #s-today .scroll>*{max-width:680px;margin-left:auto;margin-right:auto}
+  html.web #s-settings .scroll>*,html.web #s-list .scroll>*,html.web #s-history .scroll>*{max-width:680px;margin-left:auto;margin-right:auto}
+  html.web #s-today .scroll{display:grid;grid-template-columns:380px 1fr;grid-template-rows:1fr;gap:0;overflow:hidden;height:100%}
+  html.web #s-today .top{grid-column:1;grid-row:1;overflow-y:auto;padding:30px 32px 40px;align-self:start}
+  html.web #s-today .plan{grid-column:2;grid-row:1;overflow-y:auto;padding:26px 32px 60px;border-left:1px solid var(--line)}
+  html.web #s-today .hello{font-size:16px}
+  html.web #s-today .bigdate{font-size:34px}
+  html.web #s-today .briefcard{margin-top:8px}
+  html.web #s-today .planhead h2{font-size:22px}
   html.web #s-calendar .scroll{display:grid;grid-template-columns:1fr 380px;grid-template-rows:auto 1fr;gap:0;overflow:hidden}
   html.web .calhead{grid-column:1;grid-row:1;padding:26px 36px 14px;font-size:22px}
   html.web #c-grid,html.web #c-year{grid-column:1;grid-row:2;overflow-y:auto;align-self:start}
