@@ -471,8 +471,8 @@ kbd{font:700 12px Figtree,sans-serif;background:var(--hi);color:var(--blue);bord
   html.web .navutils .gear{display:flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:50%;background:transparent;color:var(--mute);border:0;cursor:pointer;transition:background .15s,color .15s}
   html.web .navutils .gear:hover{background:var(--hi);color:var(--ink)}
   html.web .screen{grid-row:1;position:relative;min-width:0}
-  html.web #s-today,html.web #s-calendar,html.web #s-settings,html.web #s-list,html.web #s-history{grid-column:2}
-  html.web #s-settings .scroll>*,html.web #s-list .scroll>*,html.web #s-history .scroll>*{max-width:680px;margin-left:auto;margin-right:auto}
+  html.web #s-today,html.web #s-calendar,html.web #s-settings,html.web #s-history{grid-column:2}
+  html.web #s-settings .scroll>*,html.web #s-history .scroll>*{max-width:680px;margin-left:auto;margin-right:auto}
   html.web #s-today .scroll{padding:28px 40px 0}
   html.web #s-today .top{max-width:980px;border-radius:18px;padding:22px 30px;flex-direction:row;align-items:center;gap:0;background:var(--blue);color:#fff}
   html.web #s-today .headrow{flex:none;min-width:0;gap:8px;align-items:center}
@@ -503,8 +503,10 @@ kbd{font:700 12px Figtree,sans-serif;background:var(--hi);color:var(--blue);bord
   /* ringing and calls as a centred phone-sized card */
   html.web #s-ring.on,html.web #s-incoming.on,html.web #s-call.on{position:fixed;z-index:35;top:50%;left:50%;width:420px;height:min(820px,92vh);transform:translate(-50%,-50%);border-radius:28px;box-shadow:0 0 0 100vmax rgba(22,24,29,.45),0 30px 80px rgba(0,0,0,.35)}
   /* list screen as modal on desktop */
-  html.web #s-list.on{position:fixed;z-index:25;top:50%;left:50%;width:520px;max-height:min(780px,88vh);transform:translate(-50%,-50%);border-radius:22px;box-shadow:0 0 0 100vmax rgba(22,24,29,.4),0 20px 60px rgba(0,0,0,.25);overflow:hidden}
-  html.web #s-list .scroll{overflow-y:auto;max-height:min(720px,82vh)}
+  html.web #s-list{background:transparent}
+  html.web #s-list.on{position:fixed;z-index:25;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(22,24,29,.3);backdrop-filter:blur(2px)}
+  html.web #s-list .scroll{width:520px;max-height:min(780px,88vh);overflow-y:auto;border-radius:22px;box-shadow:0 20px 60px rgba(0,0,0,.2);background:#fff}
+  html.dark.web #s-list .scroll{background:#1a1b22}
   /* modals centred */
   html.web #sheet,html.web #quick,html.web #movesheet,html.web #rowmenu{align-items:center;justify-content:center}
   html.web .sheet,html.web .qcard,html.web .rmcard{max-width:460px;border-radius:22px;box-shadow:0 20px 60px rgba(22,24,29,.25)}

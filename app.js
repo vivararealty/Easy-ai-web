@@ -341,11 +341,11 @@
     if (push !== false && cur !== name && !['ring', 'incoming'].includes(cur)) stack.push(cur);
     cur = name;
     const OVER = ['talk', 'ring', 'incoming', 'call'];
-    if (!OVER.includes(name)) base = name;
+    if (!OVER.includes(name) && !(desk() && name === 'list')) base = name;
     const W = desk();
     const visible = new Set([name]);
-    // Desktop: each screen shows alone (no pair), overlays float on top of base
-    if (W && OVER.includes(name)) visible.add(base);
+    // Desktop: overlays float on top of base; list is also an overlay on desktop
+    if (W && (OVER.includes(name) || name === 'list')) visible.add(base);
     $$('.screen').forEach((s) => s.classList.toggle('on', visible.has(s.id.slice(2))));
     document.documentElement.classList.toggle('wide', W);
     document.documentElement.classList.remove('pair');
@@ -976,6 +976,8 @@
   document.addEventListener('contextmenu', (e) => { if (e.target.closest('[data-move],[data-edit]')) e.preventDefault(); });
 
   // ---------- tap a reminder: its checklist opens ----------
+  // Close list modal when clicking backdrop on desktop
+  $('#s-list').addEventListener('click', (e) => { if (desk() && e.target === $('#s-list')) goBack(); });
   let listOpen = null;
   function openList(t, day) {
     listOpen = { id: t.id, day: day || today() };
