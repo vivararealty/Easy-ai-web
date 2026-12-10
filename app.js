@@ -987,6 +987,7 @@
     $('#l-input').value = '';
     show('list');
     const sc = $('#s-list .scroll'); if (sc) sc.scrollTop = 0;
+    if (desk()) setTimeout(() => { const ti = $('#l-titleinput'); if (ti) { ti.focus(); ti.setSelectionRange(ti.value.length, ti.value.length); } }, 50);
   }
   function renderList() {
     const t = listOpen && findTask(listOpen.id);
@@ -1034,7 +1035,7 @@
         <button class="sbtn" data-step="${esc(s.id)}" role="checkbox" aria-checked="${d}"><span class="sbox">${d ? ICON_CHECK : ''}</span><span class="stx">${esc(s.text)}</span></button>
         <button class="sdel" data-stepdel="${esc(s.id)}" aria-label="Delete step: ${esc(s.text)}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
       </div>`;
-    }).join('') : `<div class="lempty">No steps yet. Add the things that need doing, one per line, and tick them off as they get done.</div>`;
+    }).join('') : '';
     $('#l-hint').classList.toggle('hide', !c.total);
     $('#l-delete').textContent = t.repeat ? 'Delete…' : 'Delete this reminder';
   }
