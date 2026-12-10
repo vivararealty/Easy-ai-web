@@ -1057,6 +1057,30 @@
     input.addEventListener('blur', () => finish(true));
   }
 
+  function editStepText(t, s) {
+    const btn = document.querySelector(`.sbtn[data-step="${s.id}"]`);
+    const stx = btn && btn.querySelector('.stx');
+    if (!stx || stx.querySelector('input')) return;
+    const input = document.createElement('input');
+    input.className = 'stx-edit';
+    input.value = s.text;
+    input.maxLength = 200;
+    input.setAttribute('enterkeyhint', 'done');
+    stx.textContent = '';
+    stx.appendChild(input);
+    input.focus();
+    try { input.setSelectionRange(input.value.length, input.value.length); } catch (e) { }
+    let done = false;
+    const finish = (keep) => {
+      if (done) return; done = true;
+      const v = input.value.trim();
+      if (keep && v && v !== s.text) { snapshot(); s.text = v; save(); commit('Step renamed', true); }
+      renderList();
+    };
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); finish(true); } if (e.key === 'Escape') finish(false); });
+    input.addEventListener('blur', () => finish(true));
+  }
+
   // ---------- history screen ----------
   let hFilter = 'all', emptyArmed = 0;
   const trashType = (e) => e.kind === 'step' ? 'step' : e.kind === 'task' && stepsOf(e.task).length ? 'checklist' : 'reminder';
@@ -1836,6 +1860,8 @@ ${planForAI()}`;
     if (ds.step) {
       const t = listOpen && findTask(listOpen.id), s = t && findStep(t, ds.step);
       if (!s) return;
+      // If clicked on the text span, edit it; on the checkbox, toggle
+      if (e.target.closest('.stx')) { editStepText(t, s); return; }
       const was = stepDone(t, s, listOpen.day);
       setStepDone(t, s.id, listOpen.day, !was);
       save(); renderList();

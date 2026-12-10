@@ -344,7 +344,8 @@ h1,h2,p{margin:0}
 .sbox{width:22px;height:22px;border-radius:7px;border:2px solid var(--ink);display:grid;place-items:center}
 .sbox.dash{border-style:dashed;border-color:var(--faint)}
 .step.done .sbox{background:var(--blue);border-color:var(--blue)}
-.stx{font-size:15px;font-weight:700;overflow-wrap:anywhere}
+.stx{font-size:15px;font-weight:700;overflow-wrap:anywhere;cursor:text}
+.stx-edit{font-size:15px;font-weight:700;border:0;border-bottom:2px solid var(--blue);background:transparent;width:100%;padding:2px 0;outline:0;color:inherit}
 .step.done .stx{color:var(--faint);text-decoration:line-through}
 .sdel{width:40px;height:44px;display:grid;place-items:center;color:var(--faint)}
 .stepadd{display:grid;grid-template-columns:36px minmax(0,1fr) 44px;align-items:center;min-height:56px;margin:8px -10px 0;padding:0 4px 0 10px;border-radius:14px;background:var(--hi)}
@@ -501,6 +502,9 @@ kbd{font:700 12px Figtree,sans-serif;background:var(--hi);color:var(--blue);bord
   html.web #s-talk.on{position:fixed;top:0;right:0;bottom:0;width:440px;z-index:30;box-shadow:-20px 0 60px rgba(22,24,29,.25)}
   /* ringing and calls as a centred phone-sized card */
   html.web #s-ring.on,html.web #s-incoming.on,html.web #s-call.on{position:fixed;z-index:35;top:50%;left:50%;width:420px;height:min(820px,92vh);transform:translate(-50%,-50%);border-radius:28px;box-shadow:0 0 0 100vmax rgba(22,24,29,.45),0 30px 80px rgba(0,0,0,.35)}
+  /* list screen as modal on desktop */
+  html.web #s-list.on{position:fixed;z-index:25;top:50%;left:50%;width:520px;max-height:min(780px,88vh);transform:translate(-50%,-50%);border-radius:22px;box-shadow:0 0 0 100vmax rgba(22,24,29,.4),0 20px 60px rgba(0,0,0,.25);overflow:hidden}
+  html.web #s-list .scroll{overflow-y:auto;max-height:min(720px,82vh)}
   /* modals centred */
   html.web #sheet,html.web #quick,html.web #movesheet,html.web #rowmenu{align-items:center;justify-content:center}
   html.web .sheet,html.web .qcard,html.web .rmcard{max-width:460px;border-radius:22px;box-shadow:0 20px 60px rgba(22,24,29,.25)}
