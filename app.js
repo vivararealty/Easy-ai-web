@@ -256,23 +256,29 @@
   const SHORT = {};
   const wantShort = new Set();
   const TAILWORD = /^(the|a|an|with|for|about|to|of|and|at|in|on|my|your|our|from|by)$/i;
+  // Reminder names in the brief are never longer than 2 words.
+  function twoWords(v) {
+    const w = String(v || '').replace(/[()[\]{}"]/g, ' ').replace(/[.!?,;:]+$/, '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+    const out = w.slice(0, 2).join(' ');
+    return out.charAt(0).toUpperCase() + out.slice(1);
+  }
   function localShort(s) {
     const raw = String(s || '').replace(/\s+/g, ' ').trim();
-    let x = raw.replace(/^(please\s+)?(remind me (to|about)|reminder( to)?:?|remember to|don'?t forget( to)?|i (need|have) to|need to|have to|make sure( to| i)?)\s+/i, '');
+    let x = raw.replace(/\([^)]*\)/g, ' ').replace(/^(please\s+)?(remind me (to|about)|reminder( to)?:?|remember to|don'?t forget( to)?|i (need|have) to|need to|have to|make sure( to| i)?)\s+/i, '');
     x = x.split(/\s+[-–—:|]\s+|[;,.]\s+/)[0] || x;
     let w = x.replace(/[()[\]{}]/g, ' ').replace(/\s+/g, ' ').trim().split(' ');
     // drop the detail after "about", "for", "at"... once the main idea is said
     if (w.length > 3) {
-      const i = w.findIndex((v, j) => j >= 2 && /^(about|regarding|re|for|at|before|after|because|so)$/i.test(v));
+      const i = w.findIndex((v, j) => j >= 2 && /^(about|regarding|re|for|at|on|before|after|because|so)$/i.test(v));
       if (i > 0) w = w.slice(0, i);
     }
-    if (w.length > 5) w = w.slice(0, 4);
-    while (w.length > 1 && TAILWORD.test(w[w.length - 1])) w.pop();
-    return w.join(' ') || raw;
+    // keep the meaningful words: "Post the LAN ads" -> "Post LAN"
+    const kept = w.filter((v) => !TAILWORD.test(v));
+    return twoWords((kept.length ? kept : w).join(' ') || raw);
   }
   function short(s) {
     const k = String(s || '').trim();
-    if (k.split(/\s+/).length <= 3) return k;
+    if (k.split(/\s+/).length <= 2) return k;
     if (SHORT[k]) return SHORT[k];
     wantShort.add(k);
     return localShort(k);
@@ -284,12 +290,12 @@
     const ask = claude({
       model: MODEL, max_tokens: 400, temperature: 0,
       system: 'You shorten reminder titles for a voice assistant that reads a daily brief out loud.',
-      messages: [{ role: 'user', content: 'For each reminder title below, write a natural spoken label of 1 to 4 words, the way a friend would say it. Keep names of people and places. Drop filler like "remind me to". Do not add times or dates. Reply with only a JSON array of strings, in the same order.\n\n' + JSON.stringify(need) }]
+      messages: [{ role: 'user', content: 'For each reminder title below, write a label of 1 or 2 words, never more, starting with a capital letter (like "Express View", "LAN Ads", "Bikes Office", "Nancy Machakos"). Pick the 2 words that best say what it is. No brackets. Do not add times or dates. Reply with only a JSON array of strings, in the same order.\n\n' + JSON.stringify(need) }]
     }).then((r) => {
       try {
         const txt = ((r.json || {}).content || []).map((c) => c.text || '').join('');
         const arr = JSON.parse(txt.slice(txt.indexOf('['), txt.lastIndexOf(']') + 1));
-        need.forEach((t, i) => { const v = String(arr[i] || '').replace(/[.!?]+$/, '').trim(); if (v && v.length < t.length + 10) SHORT[t] = v; });
+        need.forEach((t, i) => { const v = twoWords(arr[i]); if (v) SHORT[t] = v; });
       } catch (e) { }
     }).catch(() => { });
     await Promise.race([ask, new Promise((r) => setTimeout(r, 3500))]);
@@ -310,7 +316,10 @@
     const who = custom ? custom.replace(/\{name\}/gi, S.settings.name || '').replace(/\s+,/g, ',').replace(/[,!.\s]+$/, '') : (S.settings.name || '').trim();
     const open = (s) => who ? `${who}, ${s}` : s.charAt(0).toUpperCase() + s.slice(1);
     const list = tasksOn(d), left = list.filter((t) => !isDone(t, d)), done = list.filter((t) => isDone(t, d));
-    const body = [];
+    const body = [], sections = [];
+    let todaySec = false;
+    const addSec = (title, tl, noTime) => sections.push({ title, items: tl.slice(0, 8).map((t) => ({ time: t.time && !noTime ? fmt12(t.time) : '', label: short(t.title) })), more: Math.max(0, tl.length - 8) });
+    const addLine = (text) => sections.push({ text });
     let head;
     if (k === 'evening') {
       // lead with what got done, then what's still open
@@ -318,9 +327,11 @@
       else if (!done.length) head = open(`nothing got ticked off today.`);
       else if (!left.length) head = open(`you did everything today: ${itemList(done)}.`);
       else head = open(`today you did ${itemList(done)}.`);
-      if (left.length) body.push(`Still open: ${itemList(left)}.`);
+      if (done.length) { addSec('Today completed', done); todaySec = true; }
+      if (left.length) { body.push(`Still open: ${itemList(left)}.`); addSec('Still open', left); todaySec = true; }
       if (B.pending) {
         const od = overdueBefore(d);
+        if (od.length) addSec('From earlier', od, true);
         if (od.length) body.push(`From earlier: ${listJoin(od.slice(0, 4).map((t) => short(t.title)).concat(od.length > 4 ? [`${od.length - 4} more`] : []))}.`);
       }
     } else {
@@ -328,9 +339,11 @@
       if (!list.length) head = open('your day is clear.');
       else if (!left.length) head = open('everything for today is done.');
       else head = B.today ? open(`today you have ${things(left.length)}${later}: ${itemList(left)}.`) : open(`you have ${things(left.length)}${later} today.`);
-      if (B.finished && done.length) body.push(`Already done: ${itemList(done)}.`);
+      if (B.today && left.length) { addSec(done.length ? 'Still to do today' : "Today's schedule", left); todaySec = true; }
+      if (B.finished && done.length) { body.push(`Already done: ${itemList(done)}.`); addSec('Already done', done); todaySec = true; }
       if (B.pending) {
         const od = overdueBefore(d);
+        if (od.length) addSec('From earlier', od, true);
         if (od.length) body.push(`From earlier, still open: ${listJoin(od.slice(0, 4).map((t) => short(t.title)).concat(od.length > 4 ? [`${od.length - 4} more`] : []))}.`);
       }
     }
@@ -340,12 +353,13 @@
         if (!rest.length) return;
         const n = rest.length === 1 ? 'one step' : rest.length + ' steps';
         body.push(`${short(t.title)} has ${n} left: ${listJoin(rest.slice(0, 3).map((s) => short(s.text.replace(/[.!?]+$/, ''))).concat(rest.length > 3 ? [`${rest.length - 3} more`] : []))}.`);
+        addLine(body[body.length - 1]);
       });
     }
     if (B.tomorrow) {
       const tl = tasksOn(tmr).filter((t) => !isDone(t, tmr));
-      if (tl.length) body.push(`Tomorrow you have ${things(tl.length)}: ${itemList(tl)}.`);
-      else if (k === 'evening') body.push('Tomorrow is clear so far.');
+      if (tl.length) { body.push(`Tomorrow you have ${things(tl.length)}: ${itemList(tl)}.`); addSec("Tomorrow's schedule", tl); }
+      else if (k === 'evening') { body.push('Tomorrow is clear so far.'); addLine('Tomorrow is clear so far.'); }
     }
     if (B.week) {
       let best = null;
@@ -353,13 +367,28 @@
         const day = addDays(d, i), n = tasksOn(day).length;
         if (n && (!best || n > best.n)) best = { day, n };
       }
-      if (best) body.push(`This week, ${DOW[parse(best.day).getDay()]} is your busiest day with ${best.n} ${best.n === 1 ? 'task' : 'tasks'}.`);
+      if (best) { body.push(`This week, ${DOW[parse(best.day).getDay()]} is your busiest day with ${best.n} ${best.n === 1 ? 'task' : 'tasks'}.`); addLine(body[body.length - 1]); }
     }
     let q = k === 'evening' ? T.evClose : T.close;
     if (hasKey()) q = (q ? q + ' ' : '') + (tone() === 'direct' ? 'Any changes?' : k === 'evening' ? (left.length ? 'Should I move anything to tomorrow?' : 'Anything to add for tomorrow?') : 'Want me to change anything?');
-    return { head, body, q, label: k === 'morning' ? 'Morning check-in' : k === 'evening' ? 'Evening check-out' : 'Afternoon brief' };
+    return { head, body, q, sections, todaySec, label: k === 'morning' ? 'Morning check-in' : k === 'evening' ? 'Evening check-out' : 'Afternoon brief' };
   }
   const briefText = (b) => [b.head, ...b.body, b.q].filter(Boolean).join(' ');
+  // On screen the brief is a list: "Today completed", "Tomorrow's schedule"... with "9am: Express View" rows.
+  function briefHtml(b) {
+    const secs = b.sections.map((s) => s.text ? `<p class="bl-t">${esc(s.text)}</p>`
+      : `<div class="bl"><h4>${esc(s.title)}</h4><ul>${s.items.map((i) => `<li>${i.time ? `<b>${esc(i.time)}:</b> ` : ''}${esc(i.label)}</li>`).join('')}${s.more ? `<li>and ${s.more} more</li>` : ''}</ul></div>`).join('');
+    return (b.todaySec ? '' : `<p class="h">${esc(b.head)}</p>`) + secs + (b.q ? `<p class="q">${esc(b.q)}</p>` : '');
+  }
+  /** Builds the brief, first asking Claude for short names when there are long titles. */
+  async function freshBrief(kind, waiting) {
+    wantShort.clear();
+    const b = buildBrief(kind);
+    if (!wantShort.size || !hasKey()) return b;
+    if (waiting) waiting();
+    await warmShort([...wantShort]);
+    return buildBrief(kind);
+  }
 
   // ---------- navigation ----------
   const BAR_LIGHT = { today: ['#e8eff8', true], calendar: ['#ffffff', true], settings: ['#f4f5f8', true], list: ['#e8eff8', true], history: ['#f4f5f8', true], talk: ['#16181d', false], ring: ['#e8eff8', true], incoming: ['#16181d', false], call: ['#16181d', false] };
@@ -1735,7 +1764,8 @@ ${planForAI()}`;
   const BYE = /^(no(pe)?|nothing( else)?|stop|bye|goodbye|thanks?( you)?|ok(ay)?,? thanks?|end)[.!]?$|\b(that'?s all|that is all|that'?s it|nothing else|no thanks|bye|goodbye|i'?m (good|done|okay)|see you|talk later)\b/i;
   async function reply(text, opts) {
     opts = opts || {};
-    addMsg('ai', text, opts.muted);
+    const el = addMsg('ai', text, opts.muted);
+    if (opts.html) el.innerHTML = opts.html;
     const s = S.settings.voiceReplies && !opts.silent ? newSpeech() : null;
     if (s) spPush(s, text);
     await afterReply(s, opts);
@@ -1905,7 +1935,7 @@ ${planForAI()}`;
       b = buildBrief(kind);
       call.text = briefText(b);
     }
-    $('#b-text').innerHTML = `<p class="h">${esc(b.head)}</p>${b.body.length ? `<p class="b">${esc(b.body.join(' '))}</p>` : ''}${b.q ? `<p class="q">${esc(b.q)}</p>` : ''}`;
+    $('#b-text').innerHTML = briefHtml(b);
     callSay(call.text);
   }
   function callStatus(t, live) { $('#b-status').textContent = t; $('#b-bars').classList.toggle('live', !!live); }
@@ -2080,7 +2110,7 @@ ${planForAI()}`;
     if (ds.fix) { try { N.fixPermission(ds.fix); } catch (er) { } return; }
     if (ds.test) { try { N.testRing(ds.test); } catch (er) { } toast(ds.test === 'brief' ? 'A test brief call rings in 5 seconds' : 'A test reminder rings in 5 seconds'); return; }
     if (ds.chip) {
-      if (ds.chip === 'brief') { addMsg('me', 'Brief my day'); reply(briefText(buildBrief('manual'))); }
+      if (ds.chip === 'brief') { addMsg('me', 'Brief my day'); freshBrief('manual', () => talkStatus('Getting your brief…', true)).then((b) => reply(briefText(b), { html: briefHtml(b) })); }
       else if (ds.chip === 'left') { addMsg('me', "What's left today?"); reply(leftText()); }
       else if (ds.chip === 'move') { addMsg('me', 'Move unfinished to tomorrow'); reply(moveUnfinished()); }
       return;

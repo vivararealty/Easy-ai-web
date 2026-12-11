@@ -543,3 +543,13 @@ html:not(.dark).tinted #s-today,html:not(.dark).tinted #s-calendar,html:not(.dar
 html:not(.dark).tinted .addbtn{border-color:#b9c6d8}
 html:not(.dark).tinted .sq,html:not(.dark).tinted .mv{background:transparent;border-color:#c0cad8}
 html:not(.dark).tinted .fabwrap span{background:rgba(232,239,248,.9)}
+/* Brief as a list on the call screen and in the chat: "Today completed", "9am: Express View" */
+.bl{white-space:normal}
+.bl h4{margin:0 0 6px;font-size:20px;line-height:1.3;font-weight:800;color:#fff}
+.bl ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:5px}
+.bl li{position:relative;padding-left:18px;font-size:18px;line-height:1.4;color:#c9cbd4}
+.bl li::before{content:'';position:absolute;left:3px;top:.6em;width:6px;height:6px;border-radius:50%;background:#7fa9dd}
+.bl li b{color:#fff;font-weight:800}
+.bl-t{white-space:normal;font-size:17px;line-height:1.5;color:#c9cbd4}
+.ai .bl h4{font-size:17px}.ai .bl li{font-size:16px}.ai .bl-t{font-size:16px}.ai .q{white-space:normal;margin-top:10px;color:#8d909c}.ai .h{white-space:normal;font-weight:800;margin-bottom:10px}
+.ai .bl+.bl,.ai .bl+.bl-t,.ai .bl-t+.bl{margin-top:12px}
