@@ -308,43 +308,76 @@
     return listJoin(a);
   }
   const things = (n) => n === 1 ? 'one thing' : n + ' things';
+  const isAre = (n) => n === 1 ? 'is' : 'are';
+  // Spoken like a friend: "First up, 9am LAN Ads, then 10am Ride Bikes. In the afternoon, ..."
+  function flow(tl, lead) {
+    const a = tl.slice(0, 6);
+    if (a.length === 1) return item(a[0]) + '.';
+    const pm = (t) => !!t.time && t.time >= '12:00';
+    let out = `${lead}, ${item(a[0])}`;
+    for (let i = 1; i < a.length; i++) {
+      const last = i === a.length - 1 && a.length > 2;
+      if (pm(a[i]) && !pm(a[i - 1]) && a[0].time) out += `. In the afternoon, ${last ? 'you wrap up with ' : ''}${item(a[i])}`;
+      else out += last ? `, and you wrap up with ${item(a[i])}` : `, then ${item(a[i])}`;
+    }
+    if (tl.length > a.length) out += `, plus ${tl.length - a.length} more`;
+    return out + '.';
+  }
+  const doneList = (tl) => listJoin(tl.slice(0, 6).map(item).concat(tl.length > 6 ? [`${tl.length - 6} more`] : []));
   function buildBrief(kind) {
     const B = S.settings.brief, d = today(), tmr = addDays(d, 1);
     const k = kind === 'manual' ? partOfDay() : kind;
-    const T = TONES[tone()];
+    const T = TONES[tone()], plain = tone() === 'direct' || tone() === 'professional';
+    const name = (S.settings.name || '').trim();
     const custom = ((k === 'evening' ? S.settings.greetEvening : S.settings.greetMorning) || '').trim();
-    const who = custom ? custom.replace(/\{name\}/gi, S.settings.name || '').replace(/\s+,/g, ',').replace(/[,!.\s]+$/, '') : (S.settings.name || '').trim();
-    const open = (s) => who ? `${who}, ${s}` : s.charAt(0).toUpperCase() + s.slice(1);
+    const who = custom ? custom.replace(/\{name\}/gi, name).replace(/\s+,/g, ',').replace(/[,!.\s]+$/, '') : name;
+    const screenOpen = (x) => who ? `${who}, ${x}` : x.charAt(0).toUpperCase() + x.slice(1);
+    // a different turn of phrase from day to day
+    let seed = 7; for (const c of d + k) seed = (seed * 31 + c.charCodeAt(0)) | 0;
+    let pi = 0; const pick = (arr) => arr[Math.abs(seed + (pi++) * 17) % arr.length];
+    const hey = custom ? who + '.' : tone() === 'direct' ? (name ? name + '.' : '') : tone() === 'professional' ? `Good ${k}${name ? ', ' + name : ''}.` : `Hey${name ? ' ' + name : ''},`;
+    const say = (x) => hey ? `${hey} ${hey.endsWith(',') ? x : x.charAt(0).toUpperCase() + x.slice(1)}` : x.charAt(0).toUpperCase() + x.slice(1);
     const list = tasksOn(d), left = list.filter((t) => !isDone(t, d)), done = list.filter((t) => isDone(t, d));
     const body = [], sections = [];
     let todaySec = false;
     const addSec = (title, tl, noTime) => sections.push({ title, items: tl.slice(0, 8).map((t) => ({ time: t.time && !noTime ? fmt12(t.time) : '', label: short(t.title) })), more: Math.max(0, tl.length - 8) });
     const addLine = (text) => sections.push({ text });
-    let head;
+    const shortList = (tl) => listJoin(tl.slice(0, 4).map((t) => short(t.title)).concat(tl.length > 4 ? [`${tl.length - 4} more`] : []));
+    let head, screenHead;
     if (k === 'evening') {
-      // lead with what got done, then what's still open
-      if (!list.length) head = open('today was clear.');
-      else if (!done.length) head = open(`nothing got ticked off today.`);
-      else if (!left.length) head = open(`you did everything today: ${itemList(done)}.`);
-      else head = open(`today you did ${itemList(done)}.`);
+      if (!list.length) { head = say(pick(['today was a clear one.', 'nothing was planned for today.'])); screenHead = screenOpen('today was clear.'); }
+      else if (!done.length) { head = say(`looks like nothing got ticked off today. ${doneList(left)} ${isAre(left.length)} still open.`); screenHead = screenOpen('nothing got ticked off today.'); }
+      else if (!left.length) {
+        const react = plain ? 'everything for today is done.' : pick(['nice work, you got everything done today.', 'great day, you cleared the whole list.', 'well done, everything got done today.']);
+        head = say(`${react} ${doneList(done)}${done.length > 1 ? ', all ticked off.' : ', done.'}`);
+        screenHead = screenOpen('you did everything today.');
+      } else {
+        head = say(`${plain ? '' : pick(['good day. ', 'solid day. ', 'not bad today. '])}You ${plain ? 'completed' : pick(['knocked out', 'got through', 'finished'])} ${doneList(done)}. ${left.length === 1 ? 'Just ' : ''}${doneList(left)} ${isAre(left.length)} still open.`);
+        screenHead = screenOpen('today you did some of your list.');
+      }
       if (done.length) { addSec('Today completed', done); todaySec = true; }
-      if (left.length) { body.push(`Still open: ${itemList(left)}.`); addSec('Still open', left); todaySec = true; }
+      if (left.length) { addSec('Still open', left); todaySec = true; }
       if (B.pending) {
         const od = overdueBefore(d);
-        if (od.length) addSec('From earlier', od, true);
-        if (od.length) body.push(`From earlier: ${listJoin(od.slice(0, 4).map((t) => short(t.title)).concat(od.length > 4 ? [`${od.length - 4} more`] : []))}.`);
+        if (od.length) { addSec('From earlier', od, true); body.push(`And from earlier, ${shortList(od)} ${isAre(od.length)} still waiting.`); }
       }
     } else {
-      const later = done.length ? ' left' : '';
-      if (!list.length) head = open('your day is clear.');
-      else if (!left.length) head = open('everything for today is done.');
-      else head = B.today ? open(`today you have ${things(left.length)}${later}: ${itemList(left)}.`) : open(`you have ${things(left.length)}${later} today.`);
+      const g = !custom && !plain && k === 'morning' ? 'good morning. ' : '';
+      const sayG = (x) => say(g ? g + x.charAt(0).toUpperCase() + x.slice(1) : x);
+      if (!list.length) { head = sayG(`your day's clear, nothing planned.`); screenHead = screenOpen('your day is clear.'); }
+      else if (!left.length) { head = sayG(`you're all done for today${plain ? '.' : ', nice.'}`); screenHead = screenOpen('everything for today is done.'); }
+      else {
+        const lefts = done.length ? ' left' : '';
+        if (!B.today) head = sayG(`you've got ${things(left.length)}${lefts} today.`);
+        else if (left.length === 1) head = sayG(`today you've just got one thing${lefts}: ${item(left[0])}.`);
+        else head = sayG(`today you've got ${things(left.length)}${lefts}. ${flow(left, done.length ? 'Next up' : 'First up')}`);
+        screenHead = screenOpen(`you have ${things(left.length)}${lefts} today.`);
+      }
       if (B.today && left.length) { addSec(done.length ? 'Still to do today' : "Today's schedule", left); todaySec = true; }
-      if (B.finished && done.length) { body.push(`Already done: ${itemList(done)}.`); addSec('Already done', done); todaySec = true; }
+      if (B.finished && done.length) { body.push(`You've already ${plain ? 'done' : 'knocked out'} ${doneList(done)}.`); addSec('Already done', done); todaySec = true; }
       if (B.pending) {
         const od = overdueBefore(d);
-        if (od.length) addSec('From earlier', od, true);
-        if (od.length) body.push(`From earlier, still open: ${listJoin(od.slice(0, 4).map((t) => short(t.title)).concat(od.length > 4 ? [`${od.length - 4} more`] : []))}.`);
+        if (od.length) { addSec('From earlier', od, true); body.push(`From earlier, ${shortList(od)} ${isAre(od.length)} still waiting.`); }
       }
     }
     if (B.steps && k !== 'evening') {
@@ -352,14 +385,19 @@
         const rest = stepsOf(t).filter((s) => !stepDone(t, s, d));
         if (!rest.length) return;
         const n = rest.length === 1 ? 'one step' : rest.length + ' steps';
-        body.push(`${short(t.title)} has ${n} left: ${listJoin(rest.slice(0, 3).map((s) => short(s.text.replace(/[.!?]+$/, ''))).concat(rest.length > 3 ? [`${rest.length - 3} more`] : []))}.`);
-        addLine(body[body.length - 1]);
+        const names = listJoin(rest.slice(0, 3).map((s) => short(s.text.replace(/[.!?]+$/, ''))).concat(rest.length > 3 ? [`${rest.length - 3} more`] : []));
+        body.push(`${short(t.title)} still has ${n} left: ${names}.`);
+        addLine(`${short(t.title)} has ${n} left: ${names}.`);
       });
     }
     if (B.tomorrow) {
       const tl = tasksOn(tmr).filter((t) => !isDone(t, tmr));
-      if (tl.length) { body.push(`Tomorrow you have ${things(tl.length)}: ${itemList(tl)}.`); addSec("Tomorrow's schedule", tl); }
-      else if (k === 'evening') { body.push('Tomorrow is clear so far.'); addLine('Tomorrow is clear so far.'); }
+      if (tl.length) {
+        if (k !== 'evening') body.push(`Tomorrow you've got ${things(tl.length)}, starting with ${item(tl[0])}.`);
+        else if (tl.length === 1) body.push(`Tomorrow you've just got one thing: ${item(tl[0])}.`);
+        else body.push(`Tomorrow you've got ${things(tl.length)}. ${flow(tl, 'First up')}`);
+        addSec("Tomorrow's schedule", tl);
+      } else if (k === 'evening') { body.push(pick(["Tomorrow's clear so far.", 'Nothing planned for tomorrow yet.'])); addLine('Tomorrow is clear so far.'); }
     }
     if (B.week) {
       let best = null;
@@ -367,18 +405,26 @@
         const day = addDays(d, i), n = tasksOn(day).length;
         if (n && (!best || n > best.n)) best = { day, n };
       }
-      if (best) { body.push(`This week, ${DOW[parse(best.day).getDay()]} is your busiest day with ${best.n} ${best.n === 1 ? 'task' : 'tasks'}.`); addLine(body[body.length - 1]); }
+      if (best) {
+        body.push(`This week, ${DOW[parse(best.day).getDay()]}'s your busiest day with ${things(best.n)}.`);
+        addLine(`This week, ${DOW[parse(best.day).getDay()]} is your busiest day with ${best.n} ${best.n === 1 ? 'task' : 'tasks'}.`);
+      }
     }
     let q = k === 'evening' ? T.evClose : T.close;
-    if (hasKey()) q = (q ? q + ' ' : '') + (tone() === 'direct' ? 'Any changes?' : k === 'evening' ? (left.length ? 'Should I move anything to tomorrow?' : 'Anything to add for tomorrow?') : 'Want me to change anything?');
-    return { head, body, q, sections, todaySec, label: k === 'morning' ? 'Morning check-in' : k === 'evening' ? 'Evening check-out' : 'Afternoon brief' };
+    if (hasKey()) {
+      const ask = tone() === 'direct' ? 'Any changes?'
+        : k === 'evening' ? (left.length === 1 ? `Want me to move ${short(left[0].title)} to tomorrow?` : left.length ? 'Want me to move any of those to tomorrow?' : 'Anything you want to add?')
+        : 'Want me to change anything?';
+      q = (q ? q + ' ' : '') + ask;
+    }
+    return { head, screenHead, body, q, sections, todaySec, label: k === 'morning' ? 'Morning check-in' : k === 'evening' ? 'Evening check-out' : 'Afternoon brief' };
   }
   const briefText = (b) => [b.head, ...b.body, b.q].filter(Boolean).join(' ');
   // On screen the brief is a list: "Today completed", "Tomorrow's schedule"... with "9am: Express View" rows.
   function briefHtml(b) {
     const secs = b.sections.map((s) => s.text ? `<p class="bl-t">${esc(s.text)}</p>`
       : `<div class="bl"><h4>${esc(s.title)}</h4><ul>${s.items.map((i) => `<li>${i.time ? `<b>${esc(i.time)}:</b> ` : ''}${esc(i.label)}</li>`).join('')}${s.more ? `<li>and ${s.more} more</li>` : ''}</ul></div>`).join('');
-    return (b.todaySec ? '' : `<p class="h">${esc(b.head)}</p>`) + secs + (b.q ? `<p class="q">${esc(b.q)}</p>` : '');
+    return (b.todaySec ? '' : `<p class="h">${esc(b.screenHead || b.head)}</p>`) + secs + (b.q ? `<p class="q">${esc(b.q)}</p>` : '');
   }
   /** Builds the brief, first asking Claude for short names when there are long titles. */
   async function freshBrief(kind, waiting) {
