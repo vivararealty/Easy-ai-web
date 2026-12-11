@@ -754,12 +754,16 @@
   }
   // ---------- swipe left/right: anywhere in the reminders area changes day, on the month grid changes month ----------
   let swipeState = null, suppressClick = false;
-  document.addEventListener('pointerdown', (e) => {
-    if (e.target.closest('input,select,textarea,.wheel,#quick,#sheet,#movesheet,#rowmenu,#s-list')) { swipeState = null; return; }
-    const month = e.target.closest('#c-grid,#c-year,.calhead');
-    const list = month ? null : e.target.closest('#s-today .plan,#s-today .top,#c-plan');
+  function swipeZone(target) {
+    if (!target || !target.closest || target.closest('input,select,textarea,.wheel,#quick,#sheet,#movesheet,#rowmenu,#s-list')) return null;
+    const month = target.closest('#c-grid,#c-year,.calhead');
+    const list = month ? null : target.closest('#s-today .plan,#s-today .top,#c-plan');
     const zone = month ? (calYear ? $('#c-year') : $('#c-grid')) : list;
-    swipeState = zone ? { list: zone, month: !!month, x: e.clientX, y: e.clientY, dx: 0, active: false, id: e.pointerId } : null;
+    return zone ? { zone, month: !!month } : null;
+  }
+  document.addEventListener('pointerdown', (e) => {
+    const z = swipeZone(e.target);
+    swipeState = z ? { list: z.zone, month: z.month, x: e.clientX, y: e.clientY, dx: 0, active: false, id: e.pointerId } : null;
   }, true);
   document.addEventListener('pointermove', (e) => {
     const st = swipeState;
@@ -770,7 +774,7 @@
       else { if (Math.abs(dx) > 10 || Math.abs(dy) > 10) clearTimeout(pressTimer); if (Math.abs(dy) > 14) swipeState = null; return; }
     }
     st.dx = dx;
-    st.list.style.transform = `translateX(${dx * 0.6}px)`;
+    st.list.style.transform = `translateX(${Math.max(-70, Math.min(70, dx * 0.6))}px)`;
     st.list.style.opacity = String(Math.max(0.35, 1 - Math.abs(dx) / 500));
   }, true);
   function endSwipe() {
@@ -779,7 +783,10 @@
     if (!st || !st.active) return;
     suppressClick = true;
     setTimeout(() => { suppressClick = false; }, 350);
-    const go = Math.abs(st.dx) > 60 ? (st.dx < 0 ? 1 : -1) : 0;
+    finishSwipe(st);
+  }
+  function finishSwipe(st) {
+    const go =Math.abs(st.dx) > 60 ? (st.dx < 0 ? 1 : -1) : 0;
     st.list.style.transition = 'transform .16s ease, opacity .16s ease';
     if (!go) { st.list.style.transform = ''; st.list.style.opacity = ''; return; }
     st.list.style.transform = `translateX(${go > 0 ? -60 : 60}px)`;
@@ -822,6 +829,29 @@
   }
   document.addEventListener('pointerup', endSwipe, true);
   document.addEventListener('pointercancel', endSwipe, true);
+
+  // two-finger trackpad swipe (and shift + mouse wheel): the browser sends these as sideways scrolling
+  let wheelSt = null, wheelIdle = null, wheelLocked = false;
+  document.addEventListener('wheel', (e) => {
+    if (e.ctrlKey) return; // pinch to zoom
+    const horiz = Math.abs(e.deltaX) > Math.abs(e.deltaY);
+    if (!wheelSt && !wheelLocked) {
+      if (!horiz) return; // ordinary up/down scrolling
+      const z = swipeZone(e.target);
+      if (!z) return;
+      wheelSt = { list: z.zone, month: z.month, dx: 0, active: true };
+      z.zone.style.transition = 'none';
+    }
+    if (horiz) e.preventDefault(); // also stops the browser's own back/forward swipe
+    clearTimeout(wheelIdle);
+    // the gesture ends after a short pause; a swipe that went far enough has already moved
+    wheelIdle = setTimeout(() => { const st = wheelSt; wheelSt = null; wheelLocked = false; if (st) finishSwipe(st); }, 180);
+    if (wheelLocked || !wheelSt) return; // ignore the trackpad's glide after a swipe has moved
+    wheelSt.dx -= e.deltaX * (e.deltaMode === 1 ? 16 : 1);
+    wheelSt.list.style.transform = `translateX(${Math.max(-70, Math.min(70, wheelSt.dx * 0.6))}px)`;
+    wheelSt.list.style.opacity = String(Math.max(0.35, 1 - Math.abs(wheelSt.dx) / 500));
+    if (Math.abs(wheelSt.dx) > 110) { const st = wheelSt; wheelSt = null; wheelLocked = true; finishSwipe(st); }
+  }, { passive: false, capture: true });
   document.addEventListener('click', (e) => { if (suppressClick) { e.stopPropagation(); e.preventDefault(); } }, true);
 
   // ---------- long-press a reminder: delete or edit ----------
