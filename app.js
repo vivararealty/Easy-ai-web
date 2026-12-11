@@ -755,7 +755,7 @@
   // ---------- swipe left/right: anywhere in the reminders area changes day, on the month grid changes month ----------
   let swipeState = null, suppressClick = false;
   document.addEventListener('pointerdown', (e) => {
-    if (e.target.closest('input,select,textarea,.wheel,#quick,#sheet,#movesheet,#rowmenu')) { swipeState = null; return; }
+    if (e.target.closest('input,select,textarea,.wheel,#quick,#sheet,#movesheet,#rowmenu,#s-list')) { swipeState = null; return; }
     const month = e.target.closest('#c-grid,#c-year,.calhead');
     const list = month ? null : e.target.closest('#s-today .plan,#s-today .top,#c-plan');
     const zone = month ? (calYear ? $('#c-year') : $('#c-grid')) : list;
@@ -1042,7 +1042,8 @@
       const d = stepDone(t, s, day);
       return `<div class="step${d ? ' done' : ''}">
         <button class="sbtn" data-step="${esc(s.id)}" role="checkbox" aria-checked="${d}"><span class="sbox">${d ? ICON_CHECK : ''}</span><span class="stx">${esc(s.text)}</span></button>
-        <button class="sdel" data-stepdel="${esc(s.id)}" aria-label="Delete step: ${esc(s.text)}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        <span class="sgrip" data-grip="${esc(s.id)}" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg></span>
+        <button class="sdel" data-stepdel="${esc(s.id)}" aria-label="Delete checklist item: ${esc(s.text)}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
       </div>`;
     }).join('') : '';
     $('#l-hint').classList.toggle('hide', !c.total);
@@ -1094,6 +1095,43 @@
     input.addEventListener('blur', () => finish(true));
   }
 
+  // ---------- drag the grip to reorder checklist items ----------
+  (() => {
+    let drag = null;
+    const box = () => $('#l-steps');
+    box().addEventListener('pointerdown', (e) => {
+      const g = e.target.closest('.sgrip'); if (!g) return;
+      const row = g.closest('.step'); if (!row) return;
+      e.preventDefault();
+      try { g.setPointerCapture(e.pointerId); } catch (er) { }
+      drag = { row, grip: g, y0: e.clientY, off: 0 };
+      row.classList.add('dragging');
+    });
+    box().addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      e.preventDefault();
+      const { row } = drag;
+      let dy = e.clientY - drag.y0;
+      const prev = row.previousElementSibling, next = row.nextElementSibling;
+      if (next && dy > next.offsetHeight / 2) { const h = next.offsetHeight; next.after(row); drag.y0 += h; dy -= h; }
+      else if (prev && dy < -prev.offsetHeight / 2) { const h = prev.offsetHeight; prev.before(row); drag.y0 -= h; dy += h; }
+      row.style.transform = `translateY(${dy}px)`;
+    });
+    const end = () => {
+      if (!drag) return;
+      const { row } = drag; drag = null;
+      row.classList.remove('dragging'); row.style.transform = '';
+      const t = listOpen && findTask(listOpen.id); if (!t) return;
+      const ids = [...box().querySelectorAll('.sgrip')].map((x) => x.dataset.grip);
+      const old = stepsOf(t).map((x) => x.id);
+      if (ids.join() === old.join()) return;
+      snapshot();
+      t.steps = ids.map((id) => findStep(t, id)).filter(Boolean);
+      save(); commit('Checklist reordered', true); renderList();
+    };
+    box().addEventListener('pointerup', end);
+    box().addEventListener('pointercancel', end);
+  })();
   function editStepText(t, s) {
     const btn = document.querySelector(`.sbtn[data-step="${s.id}"]`);
     const stx = btn && btn.querySelector('.stx');
@@ -1111,7 +1149,7 @@
     const finish = (keep) => {
       if (done) return; done = true;
       const v = input.value.trim();
-      if (keep && v && v !== s.text) { snapshot(); s.text = v; save(); commit('Step renamed', true); }
+      if (keep && v && v !== s.text) { snapshot(); s.text = v; save(); commit('Checklist item renamed', true); }
       renderList();
     };
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); finish(true); } if (e.key === 'Escape') finish(false); });
@@ -1897,8 +1935,8 @@ ${planForAI()}`;
     if (ds.step) {
       const t = listOpen && findTask(listOpen.id), s = t && findStep(t, ds.step);
       if (!s) return;
-      // If clicked on the text span, edit it; on the checkbox, toggle
-      if (e.target.closest('.stx')) { editStepText(t, s); return; }
+      // Only the box ticks it off; tapping anywhere else on the row edits the text
+      if (!e.target.closest('.sbox')) { editStepText(t, s); return; }
       const was = stepDone(t, s, listOpen.day);
       setStepDone(t, s.id, listOpen.day, !was);
       save(); renderList();
