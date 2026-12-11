@@ -537,3 +537,9 @@ kbd{font:700 12px Figtree,sans-serif;background:var(--hi);color:var(--blue);bord
   html.web .top .brand{display:none}
   html.web .fabwrap{display:none}
 }
+/* Today feels different from other days: the whole page takes the header's soft blue */
+html.tinted body,html.tinted #s-today,html.tinted #s-calendar,html.tinted #nav,html.dark.web.tinted #nav{background:var(--tint)}
+html:not(.dark).tinted #s-today,html:not(.dark).tinted #s-calendar,html:not(.dark).tinted #nav{--line:#d5dde8;--card:#d9e3f0;--hi:#d5dde8}
+html:not(.dark).tinted .addbtn{border-color:#b9c6d8}
+html:not(.dark).tinted .sq,html:not(.dark).tinted .mv{background:transparent;border-color:#c0cad8}
+html:not(.dark).tinted .fabwrap span{background:rgba(232,239,248,.9)}

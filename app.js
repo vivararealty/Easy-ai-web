@@ -251,58 +251,100 @@
     return 'Good ' + k + (name ? ', ' + name : '');
   }
   function taskPhrase(t) { return t.title + (t.time ? ' at ' + fmt12(t.time) : ''); }
+  // Short spoken names for reminders, so the brief is quick to listen to.
+  // Claude writes them when a key is set; otherwise the title is trimmed here.
+  const SHORT = {};
+  const wantShort = new Set();
+  const TAILWORD = /^(the|a|an|with|for|about|to|of|and|at|in|on|my|your|our|from|by)$/i;
+  function localShort(s) {
+    const raw = String(s || '').replace(/\s+/g, ' ').trim();
+    let x = raw.replace(/^(please\s+)?(remind me (to|about)|reminder( to)?:?|remember to|don'?t forget( to)?|i (need|have) to|need to|have to|make sure( to| i)?)\s+/i, '');
+    x = x.split(/\s+[-–—:|]\s+|[;,.]\s+/)[0] || x;
+    let w = x.replace(/[()[\]{}]/g, ' ').replace(/\s+/g, ' ').trim().split(' ');
+    // drop the detail after "about", "for", "at"... once the main idea is said
+    if (w.length > 3) {
+      const i = w.findIndex((v, j) => j >= 2 && /^(about|regarding|re|for|at|before|after|because|so)$/i.test(v));
+      if (i > 0) w = w.slice(0, i);
+    }
+    if (w.length > 5) w = w.slice(0, 4);
+    while (w.length > 1 && TAILWORD.test(w[w.length - 1])) w.pop();
+    return w.join(' ') || raw;
+  }
+  function short(s) {
+    const k = String(s || '').trim();
+    if (k.split(/\s+/).length <= 3) return k;
+    if (SHORT[k]) return SHORT[k];
+    wantShort.add(k);
+    return localShort(k);
+  }
+  /** Asks Claude for short spoken names, waiting at most a few seconds. */
+  async function warmShort(titles) {
+    const need = titles.filter((t) => !SHORT[t]).slice(0, 25);
+    if (!need.length || !hasKey()) return;
+    const ask = claude({
+      model: MODEL, max_tokens: 400, temperature: 0,
+      system: 'You shorten reminder titles for a voice assistant that reads a daily brief out loud.',
+      messages: [{ role: 'user', content: 'For each reminder title below, write a natural spoken label of 1 to 4 words, the way a friend would say it. Keep names of people and places. Drop filler like "remind me to". Do not add times or dates. Reply with only a JSON array of strings, in the same order.\n\n' + JSON.stringify(need) }]
+    }).then((r) => {
+      try {
+        const txt = ((r.json || {}).content || []).map((c) => c.text || '').join('');
+        const arr = JSON.parse(txt.slice(txt.indexOf('['), txt.lastIndexOf(']') + 1));
+        need.forEach((t, i) => { const v = String(arr[i] || '').replace(/[.!?]+$/, '').trim(); if (v && v.length < t.length + 10) SHORT[t] = v; });
+      } catch (e) { }
+    }).catch(() => { });
+    await Promise.race([ask, new Promise((r) => setTimeout(r, 3500))]);
+  }
+  // "9am site visit": the time always comes first so the day has context.
+  const item = (t) => (t.time ? fmt12(t.time) + ' ' : '') + short(t.title);
+  function itemList(list, max) {
+    const a = list.slice(0, max || 5).map(item);
+    if (list.length > a.length) a.push(`${list.length - a.length} more`);
+    return listJoin(a);
+  }
+  const things = (n) => n === 1 ? 'one thing' : n + ' things';
   function buildBrief(kind) {
     const B = S.settings.brief, d = today(), tmr = addDays(d, 1);
     const k = kind === 'manual' ? partOfDay() : kind;
-    const g = greeting(k === 'afternoon' ? 'morning' : k).replace(/^Good morning/, k === 'afternoon' ? 'Good afternoon' : 'Good morning');
-    const greet = g, name = '';
     const T = TONES[tone()];
-    const bang = tone() === 'professional' || tone() === 'direct' || tone() === 'calm' ? '.' : '!';
-    const list = tasksOn(d), open = list.filter((t) => !isDone(t, d)), done = list.filter((t) => isDone(t, d));
+    const custom = ((k === 'evening' ? S.settings.greetEvening : S.settings.greetMorning) || '').trim();
+    const who = custom ? custom.replace(/\{name\}/gi, S.settings.name || '').replace(/\s+,/g, ',').replace(/[,!.\s]+$/, '') : (S.settings.name || '').trim();
+    const open = (s) => who ? `${who}, ${s}` : s.charAt(0).toUpperCase() + s.slice(1);
+    const list = tasksOn(d), left = list.filter((t) => !isDone(t, d)), done = list.filter((t) => isDone(t, d));
     const body = [];
     let head;
     if (k === 'evening') {
-      head = list.length ? `${greet}${bang} You finished ${done.length} of ${list.length} today.` : `${greet}${bang} Nothing was planned for today.`;
+      // lead with what got done, then what's still open
+      if (!list.length) head = open('today was clear.');
+      else if (!done.length) head = open(`nothing got ticked off today.`);
+      else if (!left.length) head = open(`you did everything today: ${itemList(done)}.`);
+      else head = open(`today you did ${itemList(done)}.`);
+      if (left.length) body.push(`Still open: ${itemList(left)}.`);
+      if (B.pending) {
+        const od = overdueBefore(d);
+        if (od.length) body.push(`From earlier: ${listJoin(od.slice(0, 4).map((t) => short(t.title)).concat(od.length > 4 ? [`${od.length - 4} more`] : []))}.`);
+      }
     } else {
-      const word = tone() === 'professional' ? (open.length === 1 ? 'item' : 'items') : (open.length === 1 ? 'thing' : 'things');
-      head = open.length ? `${greet}${bang} You have ${open.length} ${word} ${done.length ? 'left ' : ''}today.` : (list.length ? `${greet}${bang} Everything for today is done.` : `${greet}${bang} Your day is clear.`);
-    }
-    if (B.today && k !== 'evening' && open.length) {
-      const items = open.slice(0, 6).map(taskPhrase);
-      if (items.length === 1) body.push(`It's ${items[0]}.`);
-      else {
-        let s = `First, ${items[0]}.`;
-        for (let i = 1; i < items.length - 1; i++) s += ` Then ${items[i]}.`;
-        s += ` Last, ${items[items.length - 1]}.`;
-        body.push(s);
-        if (open.length > 6) body.push(`Plus ${open.length - 6} more.`);
+      const later = done.length ? ' left' : '';
+      if (!list.length) head = open('your day is clear.');
+      else if (!left.length) head = open('everything for today is done.');
+      else head = B.today ? open(`today you have ${things(left.length)}${later}: ${itemList(left)}.`) : open(`you have ${things(left.length)}${later} today.`);
+      if (B.finished && done.length) body.push(`Already done: ${itemList(done)}.`);
+      if (B.pending) {
+        const od = overdueBefore(d);
+        if (od.length) body.push(`From earlier, still open: ${listJoin(od.slice(0, 4).map((t) => short(t.title)).concat(od.length > 4 ? [`${od.length - 4} more`] : []))}.`);
       }
     }
-    if (B.steps) {
-      // read out the steps still left on each checklist
-      open.filter((t) => stepCount(t, d).total).slice(0, 3).forEach((t) => {
-        const left = stepsOf(t).filter((s) => !stepDone(t, s, d));
-        if (!left.length) return;
-        const names = left.slice(0, 3).map((s) => s.text.replace(/[.!?]+$/, ''));
-        if (left.length > 3) names.push(`${left.length - 3} more`);
-        const n = left.length + (left.length === 1 ? ' step' : ' steps');
-        body.push(k === 'evening' ? `${t.title} still has ${n} not done: ${listJoin(names)}.` : `${t.title} has ${n} left: ${listJoin(names)}.`);
+    if (B.steps && k !== 'evening') {
+      left.filter((t) => stepCount(t, d).total).slice(0, 3).forEach((t) => {
+        const rest = stepsOf(t).filter((s) => !stepDone(t, s, d));
+        if (!rest.length) return;
+        const n = rest.length === 1 ? 'one step' : rest.length + ' steps';
+        body.push(`${short(t.title)} has ${n} left: ${listJoin(rest.slice(0, 3).map((s) => short(s.text.replace(/[.!?]+$/, ''))).concat(rest.length > 3 ? [`${rest.length - 3} more`] : []))}.`);
       });
     }
-    if (B.pending) {
-      const od = overdueBefore(d).map((t) => t.title);
-      if (k === 'evening') {
-        const still = open.map((t) => t.title).concat(od);
-        if (still.length) body.push(`Still open: ${listJoin(still.slice(0, 6))}.`);
-      } else if (od.length) {
-        body.push(`You also have ${od.length} overdue: ${listJoin(od.slice(0, 5))}.`);
-      }
-    }
-    if (B.finished && done.length && k !== 'evening') body.push(`Already done: ${listJoin(done.map((t) => t.title).slice(0, 5))}.`);
-    if (B.finished && done.length && k === 'evening') body.push(`Done today: ${listJoin(done.map((t) => t.title).slice(0, 6))}.`);
     if (B.tomorrow) {
       const tl = tasksOn(tmr).filter((t) => !isDone(t, tmr));
-      if (tl.length) body.push(`Tomorrow you have ${tl.length} ${tl.length === 1 ? 'thing' : 'things'}, starting with ${taskPhrase(tl[0])}.`);
+      if (tl.length) body.push(`Tomorrow you have ${things(tl.length)}: ${itemList(tl)}.`);
       else if (k === 'evening') body.push('Tomorrow is clear so far.');
     }
     if (B.week) {
@@ -314,7 +356,7 @@
       if (best) body.push(`This week, ${DOW[parse(best.day).getDay()]} is your busiest day with ${best.n} ${best.n === 1 ? 'task' : 'tasks'}.`);
     }
     let q = k === 'evening' ? T.evClose : T.close;
-    if (hasKey()) q = (q ? q + ' ' : '') + (tone() === 'direct' ? 'Any changes?' : k === 'evening' ? 'Want me to move anything to tomorrow?' : 'Want me to change anything?');
+    if (hasKey()) q = (q ? q + ' ' : '') + (tone() === 'direct' ? 'Any changes?' : k === 'evening' ? (left.length ? 'Should I move anything to tomorrow?' : 'Anything to add for tomorrow?') : 'Want me to change anything?');
     return { head, body, q, label: k === 'morning' ? 'Morning check-in' : k === 'evening' ? 'Evening check-out' : 'Afternoon brief' };
   }
   const briefText = (b) => [b.head, ...b.body, b.q].filter(Boolean).join(' ');
@@ -359,6 +401,7 @@
     const bar = (isDark ? BAR_DARK : BAR_LIGHT)[name] || BAR_LIGHT.today;
     try { N.setStatusBar(bar[0], bar[1]); } catch (e) { }
     try { N.setScreen(name); } catch (e) { }
+    paintToday();
     // Clean up desktop title input when leaving list
     if (name !== 'list') { const ti = $('#l-titleinput'); if (ti) { ti.blur(); ti.remove(); ['#l-timepill', '#l-ok'].forEach((q) => { const x = $(q); if (x) x.remove(); }); $('#l-title').classList.remove('hide'); $('#l-rename').classList.remove('hide'); } }
     if (name === 'settings') renderSettings();
@@ -483,7 +526,18 @@
     }
     $('#c-year').innerHTML = h;
   }
+  // Today feels different from other days: the whole page takes the header's soft blue,
+  // on the Today tab and on the Calendar while today's date is the one selected.
+  function paintToday() {
+    const on = base === 'today' || (base === 'calendar' && !calYear && selDay === today());
+    document.documentElement.classList.toggle('tinted', on);
+    if (cur === 'calendar') {
+      const bar = (isDark ? BAR_DARK : BAR_LIGHT)[on ? 'today' : 'calendar'];
+      try { N.setStatusBar(bar[0], bar[1]); } catch (e) { }
+    }
+  }
   function renderCalendar() {
+    paintToday();
     const nowD = new Date();
     const away = calYear || selDay !== today() || viewMonth.getFullYear() !== nowD.getFullYear() || viewMonth.getMonth() !== nowD.getMonth();
     $('#c-today').classList.toggle('hide', !away);
@@ -559,7 +613,7 @@
         <div class="sr"><div><div class="n">Evening check-out</div><div class="d">What's done, what's tomorrow</div></div><div style="display:flex;gap:10px;align-items:center"><input class="tinput" type="time" id="st-evening" value="${esc(s.evening)}" aria-label="Evening check-out time">${tog('eveningOn', s.eveningOn, 'Evening check-out')}</div></div>
       </div></section>
       <section class="sec"><h2>What's in my brief</h2><div class="box">
-        ${[['today', "Today's tasks", "Times and what's next"], ['steps', 'Unfinished checklist steps', 'Reads the steps still left on each list'], ['pending', 'Pending and overdue', 'Anything not done yet'], ['tomorrow', "Tomorrow's first task", 'A heads-up for tomorrow'], ['finished', 'What I finished', 'Done tasks so far today'], ['week', 'The week ahead', 'Busy days coming up']]
+        ${[['today', "Today's tasks", "Times and what's next"], ['steps', 'Unfinished checklist steps', 'Reads the steps still left on each list'], ['pending', 'Pending and overdue', 'Anything not done yet'], ['tomorrow', "Tomorrow's plan", 'A quick run through tomorrow'], ['finished', 'What I finished', 'Done tasks so far today'], ['week', 'The week ahead', 'Busy days coming up']]
           .map(([k, n, d]) => `<div class="sr"><div><div class="n">${n}</div><div class="d">${d}</div></div>${tog('brief.' + k, B[k], n)}</div>`).join('')}
       </div><p class="note">Used for the Brief me button and both daily check-ins.</p></section>
       <section class="sec"><h2>Alarms</h2><div class="box">
@@ -1827,13 +1881,15 @@ ${planForAI()}`;
 
   // ---------- brief call ----------
   let call = null;
-  function startCall(kind, fromRing) {
+  async function startCall(kind, fromRing) {
     if (fromRing) { try { N.stopRinging(JSON.stringify(fromRing)); } catch (e) { } }
     stopSpeaking(); stopListening();
     load();
-    const b = buildBrief(kind);
+    wantShort.clear();
+    let b = buildBrief(kind);
     call = { kind, label: b.label, started: Date.now(), timer: null, muted: false, speaker: true, turns: 0, text: briefText(b), fromRing: !!fromRing, ended: false };
-    $('#b-text').innerHTML = `<p class="h">${esc(b.head)}</p>${b.body.length ? `<p class="b">${esc(b.body.join(' '))}</p>` : ''}${b.q ? `<p class="q">${esc(b.q)}</p>` : ''}`;
+    const me = call;
+    $('#b-text').innerHTML = '';
     $('#b-speaker').classList.add('on');
     $('#b-talk').classList.remove('live');
     $('#b-talklbl').textContent = 'Talk';
@@ -1842,6 +1898,14 @@ ${planForAI()}`;
     tick();
     call.timer = setInterval(tick, 1000);
     show('call');
+    if (wantShort.size && hasKey()) {
+      callStatus('Getting your brief…', true);
+      await warmShort([...wantShort]);
+      if (call !== me || me.ended) return;
+      b = buildBrief(kind);
+      call.text = briefText(b);
+    }
+    $('#b-text').innerHTML = `<p class="h">${esc(b.head)}</p>${b.body.length ? `<p class="b">${esc(b.body.join(' '))}</p>` : ''}${b.q ? `<p class="q">${esc(b.q)}</p>` : ''}`;
     callSay(call.text);
   }
   function callStatus(t, live) { $('#b-status').textContent = t; $('#b-bars').classList.toggle('live', !!live); }
