@@ -341,26 +341,26 @@
     if (push !== false && cur !== name && !['ring', 'incoming'].includes(cur)) stack.push(cur);
     cur = name;
     const OVER = ['talk', 'ring', 'incoming', 'call'];
-    if (!OVER.includes(name) && !(desk() && name === 'list')) base = name;
+    if (!OVER.includes(name) && name !== 'list') base = name;
     const W = desk();
     const visible = new Set([name]);
     // Desktop: overlays float on top of base; list is also an overlay on desktop
-    if (W && (OVER.includes(name) || name === 'list')) visible.add(base);
+    if ((W && OVER.includes(name)) || name === 'list') visible.add(base);
     $$('.screen').forEach((s) => s.classList.toggle('on', visible.has(s.id.slice(2))));
     document.documentElement.classList.toggle('wide', W);
     document.documentElement.classList.remove('pair');
     if (W) {
       $('#nav').classList.remove('hide');
     } else {
-      $('#nav').classList.toggle('hide', !['today', 'calendar', 'settings'].includes(name));
+      $('#nav').classList.toggle('hide', !['today', 'calendar', 'settings'].includes(name === 'list' ? base : name));
     }
     const navOn = { history: 'settings', list: 'today' }[base] || base;
-    $$('#nav button[data-nav]').forEach((b) => b.classList.toggle('on', b.dataset.nav === (W ? navOn : name)));
+    $$('#nav button[data-nav]').forEach((b) => b.classList.toggle('on', b.dataset.nav === (W || name === 'list' ? navOn : name)));
     const bar = (isDark ? BAR_DARK : BAR_LIGHT)[name] || BAR_LIGHT.today;
     try { N.setStatusBar(bar[0], bar[1]); } catch (e) { }
     try { N.setScreen(name); } catch (e) { }
     // Clean up desktop title input when leaving list
-    if (name !== 'list') { const ti = $('#l-titleinput'); if (ti) { ti.blur(); ti.remove(); $('#l-title').classList.remove('hide'); $('#l-rename').classList.remove('hide'); } }
+    if (name !== 'list') { const ti = $('#l-titleinput'); if (ti) { ti.blur(); ti.remove(); ['#l-timepill', '#l-ok'].forEach((q) => { const x = $(q); if (x) x.remove(); }); $('#l-title').classList.remove('hide'); $('#l-rename').classList.remove('hide'); } }
     if (name === 'settings') renderSettings();
     if (visible.has('calendar')) renderCalendar();
     if (visible.has('today')) renderToday();
@@ -979,7 +979,7 @@
 
   // ---------- tap a reminder: its checklist opens ----------
   // Close list modal when clicking backdrop on desktop
-  $('#s-list').addEventListener('click', (e) => { if (desk() && e.target === $('#s-list')) goBack(); });
+  $('#s-list').addEventListener('click', (e) => { if (e.target === $('#s-list')) goBack(); });
   let listOpen = null;
   function openList(t, day) {
     listOpen = { id: t.id, day: day || today() };
@@ -987,14 +987,14 @@
     $('#l-input').value = '';
     show('list');
     const sc = $('#s-list .scroll'); if (sc) sc.scrollTop = 0;
-    if (desk()) setTimeout(() => { const ti = $('#l-titleinput'); if (ti) { ti.focus(); ti.setSelectionRange(ti.value.length, ti.value.length); } }, 50);
+    setTimeout(() => { const ti = $('#l-titleinput'); if (ti) { ti.focus(); ti.setSelectionRange(ti.value.length, ti.value.length); } }, 50);
   }
   function renderList() {
     const t = listOpen && findTask(listOpen.id);
     if (!t) return;
     if (!t.repeat) listOpen.day = t.date;
     const day = listOpen.day;
-    if (desk() && !$('#l-titleinput')) {
+    if (!$('#l-titleinput')) {
       // Desktop: always-editable title input
       const input = document.createElement('input');
       input.id = 'l-titleinput';
@@ -1005,6 +1005,16 @@
       $('#l-title').classList.add('hide');
       $('#l-rename').classList.add('hide');
       $('#l-title').after(input);
+      const pill = document.createElement('button');
+      pill.id = 'l-timepill'; pill.type = 'button'; pill.className = 'qtime';
+      pill.setAttribute('aria-label', 'Change day, time and alarm');
+      pill.addEventListener('click', () => { const tt = listOpen && findTask(listOpen.id); if (tt) openEditor(tt, listOpen.day); });
+      const ok = document.createElement('button');
+      ok.id = 'l-ok'; ok.type = 'button'; ok.className = 'qsave';
+      ok.setAttribute('aria-label', 'Done');
+      ok.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+      ok.addEventListener('click', () => { input.blur(); goBack(); });
+      input.after(pill); pill.after(ok);
       let saving = false;
       const save_ = () => {
         if (saving) return; saving = true;
@@ -1013,11 +1023,10 @@
       };
       input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); input.blur(); } });
       input.addEventListener('blur', save_);
-    } else if (!desk()) {
-      if (!$('#l-titleinput')) $('#l-title').textContent = t.title;
     } else {
       $('#l-titleinput').value = t.title;
     }
+    { const pl = $('#l-timepill'); if (pl) pl.textContent = t.time ? fmt12full(t.time).toUpperCase().replace(/(AM|PM)$/, ' $1') : 'Any time'; }
     const meta = [friendlyDay(day).replace(/^(Today|Tomorrow|Yesterday), .*/, '$1') + (t.time ? ', ' + fmt12full(t.time) : ', any time')];
     if (t.time && t.remind != null) meta.push(remindLabel(t.remind));
     if (repeatLabel(t)) meta.push(repeatLabel(t));
