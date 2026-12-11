@@ -787,7 +787,7 @@
   }
   function finishSwipe(st) {
     const go =Math.abs(st.dx) > 60 ? (st.dx < 0 ? 1 : -1) : 0;
-    st.list.style.transition = 'transform .16s ease, opacity .16s ease';
+    st.list.style.transition = 'transform .08s ease, opacity .08s ease';
     if (!go) { st.list.style.transform = ''; st.list.style.opacity = ''; return; }
     st.list.style.transform = `translateX(${go > 0 ? -60 : 60}px)`;
     st.list.style.opacity = '0';
@@ -801,11 +801,11 @@
         el.style.transform = `translateX(${go > 0 ? 60 : -60}px)`;
         el.style.opacity = '0';
         requestAnimationFrame(() => requestAnimationFrame(() => {
-          el.style.transition = 'transform .18s ease, opacity .18s ease';
+          el.style.transition = 'transform .12s ease, opacity .12s ease';
           el.style.transform = '';
           el.style.opacity = '';
         }));
-      }, 150);
+      }, 70);
       return;
     }
     setTimeout(() => {
@@ -821,11 +821,11 @@
       list.style.transform = `translateX(${go > 0 ? 60 : -60}px)`;
       list.style.opacity = '0';
       requestAnimationFrame(() => requestAnimationFrame(() => {
-        list.style.transition = 'transform .18s ease, opacity .18s ease';
+        list.style.transition = 'transform .12s ease, opacity .12s ease';
         list.style.transform = '';
         list.style.opacity = '';
       }));
-    }, 150);
+    }, 70);
   }
   document.addEventListener('pointerup', endSwipe, true);
   document.addEventListener('pointercancel', endSwipe, true);
@@ -850,7 +850,7 @@
     wheelSt.dx -= e.deltaX * (e.deltaMode === 1 ? 16 : 1);
     wheelSt.list.style.transform = `translateX(${Math.max(-70, Math.min(70, wheelSt.dx * 0.6))}px)`;
     wheelSt.list.style.opacity = String(Math.max(0.35, 1 - Math.abs(wheelSt.dx) / 500));
-    if (Math.abs(wheelSt.dx) > 110) { const st = wheelSt; wheelSt = null; wheelLocked = true; finishSwipe(st); }
+    if (Math.abs(wheelSt.dx) > 60) { const st = wheelSt; wheelSt = null; wheelLocked = true; finishSwipe(st); }
   }, { passive: false, capture: true });
   document.addEventListener('click', (e) => { if (suppressClick) { e.stopPropagation(); e.preventDefault(); } }, true);
 
