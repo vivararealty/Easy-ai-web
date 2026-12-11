@@ -754,15 +754,23 @@
   }
   // ---------- swipe left/right: anywhere in the reminders area changes day, on the month grid changes month ----------
   let swipeState = null, suppressClick = false;
-  function swipeZone(target) {
+  function swipeZone(target, x) {
     if (!target || !target.closest || target.closest('input,select,textarea,.wheel,#quick,#sheet,#movesheet,#rowmenu,#s-list')) return null;
-    const month = target.closest('#c-grid,#c-year,.calhead');
-    const list = month ? null : target.closest('#s-today .plan,#s-today .top,#c-plan');
+    let month = target.closest('#c-grid,#c-year,.calhead');
+    let list = month ? null : target.closest('#s-today .plan,#s-today .top,#c-plan');
+    // empty space counts too: on Today it swipes the day; on Calendar, the column under the month swipes the month
+    if (!month && !list && x != null) {
+      if (target.closest('#s-today')) list = $('#s-today .plan');
+      else if (target.closest('#s-calendar')) {
+        const g = (calYear ? $('#c-year') : $('#c-grid')).getBoundingClientRect(), p = $('#c-plan').getBoundingClientRect();
+        if (x <= g.right + 8 && (p.left >= g.right || p.top < g.top)) month = true; else list = $('#c-plan');
+      }
+    }
     const zone = month ? (calYear ? $('#c-year') : $('#c-grid')) : list;
     return zone ? { zone, month: !!month } : null;
   }
   document.addEventListener('pointerdown', (e) => {
-    const z = swipeZone(e.target);
+    const z = swipeZone(e.target, e.clientX);
     swipeState = z ? { list: z.zone, month: z.month, x: e.clientX, y: e.clientY, dx: 0, active: false, id: e.pointerId } : null;
   }, true);
   document.addEventListener('pointermove', (e) => {
@@ -831,13 +839,18 @@
   document.addEventListener('pointercancel', endSwipe, true);
 
   // two-finger trackpad swipe (and shift + mouse wheel): the browser sends these as sideways scrolling
-  let wheelSt = null, wheelIdle = null, wheelLocked = false;
+  let wheelSt = null, wheelIdle = null, wheelLocked = false, lockedAt = 0, lastMag = 0, lastSign = 0;
   document.addEventListener('wheel', (e) => {
     if (e.ctrlKey) return; // pinch to zoom
     const horiz = Math.abs(e.deltaX) > Math.abs(e.deltaY);
+    const mag = Math.abs(e.deltaX), sign = Math.sign(e.deltaX);
+    // after a swipe the trackpad keeps gliding with shrinking steps; a new swipe shows up as
+    // bigger steps again or the other direction, so it is never swallowed
+    if (wheelLocked && horiz && ((mag > 6 && mag > lastMag * 1.6) || (sign && lastSign && sign !== lastSign && mag > 3))) wheelLocked = false;
+    if (horiz) { lastMag = mag; lastSign = sign || lastSign; }
     if (!wheelSt && !wheelLocked) {
       if (!horiz) return; // ordinary up/down scrolling
-      const z = swipeZone(e.target);
+      const z = swipeZone(e.target, e.clientX);
       if (!z) return;
       wheelSt = { list: z.zone, month: z.month, dx: 0, active: true };
       z.zone.style.transition = 'none';
@@ -845,12 +858,12 @@
     if (horiz) e.preventDefault(); // also stops the browser's own back/forward swipe
     clearTimeout(wheelIdle);
     // the gesture ends after a short pause; a swipe that went far enough has already moved
-    wheelIdle = setTimeout(() => { const st = wheelSt; wheelSt = null; wheelLocked = false; if (st) finishSwipe(st); }, 180);
+    wheelIdle = setTimeout(() => { const st = wheelSt; wheelSt = null; wheelLocked = false; lastMag = 0; if (st) finishSwipe(st); }, 160);
     if (wheelLocked || !wheelSt) return; // ignore the trackpad's glide after a swipe has moved
     wheelSt.dx -= e.deltaX * (e.deltaMode === 1 ? 16 : 1);
     wheelSt.list.style.transform = `translateX(${Math.max(-70, Math.min(70, wheelSt.dx * 0.6))}px)`;
     wheelSt.list.style.opacity = String(Math.max(0.35, 1 - Math.abs(wheelSt.dx) / 500));
-    if (Math.abs(wheelSt.dx) > 60) { const st = wheelSt; wheelSt = null; wheelLocked = true; finishSwipe(st); }
+    if (Math.abs(wheelSt.dx) > 60) { const st = wheelSt; wheelSt = null; wheelLocked = true; lockedAt = Date.now(); finishSwipe(st); }
   }, { passive: false, capture: true });
   document.addEventListener('click', (e) => { if (suppressClick) { e.stopPropagation(); e.preventDefault(); } }, true);
 
