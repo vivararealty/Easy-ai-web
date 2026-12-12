@@ -1159,7 +1159,10 @@
     $('#l-input').value = '';
     show('list');
     const sc = $('#s-list .scroll'); if (sc) sc.scrollTop = 0;
-    setTimeout(() => { const ti = $('#l-titleinput'); if (ti) { ti.focus(); ti.setSelectionRange(ti.value.length, ti.value.length); } }, 50);
+    // Focus during the tap itself: iPhones only open the keyboard for a focus made inside the tap.
+    const focusTitle = () => { const ti = $('#l-titleinput'); if (ti && document.activeElement !== ti) { ti.focus(); try { ti.setSelectionRange(ti.value.length, ti.value.length); } catch (e) { } } };
+    focusTitle();
+    setTimeout(focusTitle, 50);
   }
   function renderList() {
     const t = listOpen && findTask(listOpen.id);
