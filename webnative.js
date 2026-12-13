@@ -30,6 +30,80 @@
   }
   if (window.speechSynthesis) speechSynthesis.onvoiceschanged = () => call('onVoices');
 
+  // ---------- natural voice (ElevenLabs) ----------
+  // Each sentence becomes speech at ElevenLabs; the next one is fetched while this one plays.
+  // If it can't be reached, the rest of the reply uses the browser's voice.
+  const EL_VOICE = '21m00Tcm4TlvDq8ikWAM';
+  let elQ = [], elPlaying = null, elDown = false, elPrev = '';
+  const elAudio = typeof Audio === 'function' ? new Audio() : null;
+  // iPhones only play sound after a tap, so the first tap unlocks the player for later replies
+  let elUnlocked = false;
+  const unlock = () => {
+    if (elUnlocked || !elAudio || !get('easyai-eleven', '')) return;
+    elUnlocked = true;
+    elAudio.src = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=';
+    const p = elAudio.play(); if (p && p.catch) p.catch(() => { elUnlocked = false; });
+  };
+  document.addEventListener('pointerdown', unlock, true);
+  document.addEventListener('touchend', unlock, true);
+  const elOn = () => !elDown && !!get('easyai-eleven', '') && !!elAudio;
+  function elStop() {
+    elQ.forEach((it) => { if (it.url) URL.revokeObjectURL(it.url); });
+    elQ = []; elPrev = '';
+    if (elPlaying) { if (elPlaying.url) URL.revokeObjectURL(elPlaying.url); elPlaying = null; }
+    if (elAudio) { try { elAudio.pause(); } catch (e) { } elAudio.onended = elAudio.onerror = null; }
+  }
+  function elFetch(it, g) {
+    const voice = get('easyai-elevenvoice', '') || EL_VOICE;
+    const body = { text: it.text, model_id: 'eleven_flash_v2_5' };
+    if (it.prev) body.previous_text = it.prev;
+    fetch('https://api.elevenlabs.io/v1/text-to-speech/' + encodeURIComponent(voice) + '?output_format=mp3_44100_64', {
+      method: 'POST', headers: { 'xi-api-key': get('easyai-eleven', ''), 'Content-Type': 'application/json', Accept: 'audio/mpeg' }, body: JSON.stringify(body)
+    }).then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); })
+      .then((b) => { if (g === gen) it.url = URL.createObjectURL(b); })
+      .catch(() => { it.failed = true; })
+      .finally(() => { if (g === gen && !elPlaying) elNext(g); });
+  }
+  function elFallback(g) {
+    elDown = true;
+    const rest = elQ.splice(0);
+    rest.forEach((it) => { if (it.url) URL.revokeObjectURL(it.url); browserSpeak(it.text, it.id, false); });
+  }
+  function elNext(g) {
+    if (g !== gen || elPlaying) return;
+    const it = elQ[0];
+    if (!it) return;
+    if (it.failed) { elFallback(g); return; }
+    if (!it.url) return; // still on its way; its fetch calls back
+    elQ.shift();
+    elPlaying = it;
+    const done = () => {
+      if (g !== gen) return;
+      URL.revokeObjectURL(it.url);
+      elPlaying = null;
+      call('onSpeak', 'done', it.id);
+      elNext(g);
+    };
+    elAudio.onended = done;
+    elAudio.onerror = () => { if (g !== gen) return; elPlaying = null; it.failed = true; elQ.unshift(it); elFallback(g); };
+    elAudio.src = it.url;
+    const p = elAudio.play();
+    if (p && p.catch) p.catch(() => { if (g !== gen || elPlaying !== it) return; elPlaying = null; it.failed = true; elQ.unshift(it); elFallback(g); });
+  }
+  function browserSpeak(text, id, first) {
+    if (!window.speechSynthesis) { setTimeout(() => call('onSpeak', 'done', id), 50); return; }
+    if (first) { gen++; speechSynthesis.cancel(); }
+    const g = gen;
+    const u = new SpeechSynthesisUtterance(text);
+    const v = pickVoice();
+    if (v) { u.voice = v; u.lang = v.lang; }
+    u.rate = Number(voicePref.rate) || 0.95;
+    u.pitch = Number(voicePref.pitch) || 1;
+    u.onend = () => { if (g === gen) call('onSpeak', 'done', id); };
+    u.onerror = () => { if (g === gen) call('onSpeak', 'done', id); };
+    speechSynthesis.speak(u);
+  }
+
   // ---------- voice in (Chrome / Edge speech recognition) ----------
   let rec = null;
 
@@ -152,21 +226,17 @@
 
     canSpeak: () => !!window.speechSynthesis,
     speakQueued: (text, id, first) => {
-      if (!window.speechSynthesis) { setTimeout(() => call('onSpeak', 'done', id), 50); return; }
-      if (first) { gen++; speechSynthesis.cancel(); }
-      const g = gen;
-      const u = new SpeechSynthesisUtterance(text);
-      const v = pickVoice();
-      if (v) { u.voice = v; u.lang = v.lang; }
-      u.rate = Number(voicePref.rate) || 0.95;
-      u.pitch = Number(voicePref.pitch) || 1;
-      u.onend = () => { if (g === gen) call('onSpeak', 'done', id); };
-      u.onerror = () => { if (g === gen) call('onSpeak', 'done', id); };
-      speechSynthesis.speak(u);
+      if (first) { gen++; elStop(); elDown = false; if (window.speechSynthesis) speechSynthesis.cancel(); }
+      if (!elOn()) { browserSpeak(text, id, false); return; }
+      const it = { text, id, prev: elPrev };
+      elPrev = text;
+      elQ.push(it);
+      elFetch(it, gen);
+      if (!elPlaying) elNext(gen);
     },
     speak: (text, id) => window.Native.speakQueued(text, id, true),
-    stopSpeaking: () => { gen++; if (window.speechSynthesis) speechSynthesis.cancel(); },
-    pauseSpeaking: () => { gen++; if (window.speechSynthesis) speechSynthesis.cancel(); },
+    stopSpeaking: () => { gen++; elStop(); if (window.speechSynthesis) speechSynthesis.cancel(); },
+    pauseSpeaking: () => { gen++; elStop(); if (window.speechSynthesis) speechSynthesis.cancel(); },
     setSpeaker: () => { },
     setVoice: (json) => { try { voicePref = Object.assign(voicePref, JSON.parse(json)); } catch (e) { } },
     voiceList: () => {
@@ -213,6 +283,19 @@
       try { rec.start(); } catch (e) { call('onListen', { type: 'error', code: 'unavailable' }); }
     },
     stopListening: () => { try { if (rec) rec.abort(); } catch (e) { } rec = null; },
+    // the browser never stops the voice to listen, so talking over it is the same as listening
+    listenOver: () => window.Native.listen(),
+
+    hasElevenKey: () => !!get('easyai-eleven', ''),
+    elevenKeyHint: () => { const k = get('easyai-eleven', ''); return k.length < 8 ? '' : k.slice(0, 4) + '…' + k.slice(-4); },
+    setElevenKey: (k) => { elStop(); elDown = false; set('easyai-eleven', String(k || '').trim()); },
+    elevenVoice: () => get('easyai-elevenvoice', ''),
+    setElevenVoice: (v) => { elDown = false; set('easyai-elevenvoice', String(v || '')); },
+    elevenVoices: () => {
+      fetch('https://api.elevenlabs.io/v2/voices?page_size=100', { headers: { 'xi-api-key': get('easyai-eleven', '') } })
+        .then(async (r) => call('onElevenVoices', JSON.stringify({ status: r.status, body: await r.text() })))
+        .catch(() => call('onElevenVoices', JSON.stringify({ status: 0, body: '' })));
+    },
 
     hasApiKey: () => !!get('easyai-key', ''),
     apiKeyHint: () => { const k = get('easyai-key', ''); return k.length < 8 ? '' : k.slice(0, 7) + '…' + k.slice(-4); },

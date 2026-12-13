@@ -48,7 +48,7 @@
   // ---------- state ----------
   const DEF = {
     name: '', morning: '06:45', evening: '20:45', morningOn: true, eveningOn: true,
-    defaultRemind: 10, ringSilent: true, voiceReplies: true,
+    defaultRemind: 10, ringSilent: true, voiceReplies: true, talkOver: true,
     greetMorning: '', greetEvening: '', tone: 'friendly',
     theme: 'light', chime: 'chime_soft_glass', ringtone: 'ring_sunrise', talkLocked: true,
     voice: { engine: '', name: '', rate: 0.95, pitch: 1.0 },
@@ -654,6 +654,7 @@
   const tog = (id, on, label) => `<button class="tog${on ? ' on' : ''}" role="switch" aria-checked="${on}" aria-label="${esc(label)}" data-tog="${id}"></button>`;
   function renderSettings() {
     readPerms();
+    if (elKey() && !elVoices && !elMsg) loadElVoices();
     const s = S.settings, B = s.brief;
     const key = hasKey();
     let hint = ''; try { hint = N.apiKeyHint(); } catch (e) { }
@@ -705,7 +706,7 @@
         <div class="sr col"><div class="n">Evening greeting</div><input class="field" id="st-ge" maxlength="60" value="${esc(s.greetEvening)}" placeholder="${esc('Good evening' + (s.name ? ', ' + s.name : ''))}"></div>
         <div class="sr col"><div class="n">How Easy AI talks</div><div class="tones">${Object.entries(TONES).map(([k, v]) => `<button class="tone${tone() === k ? ' on' : ''}" data-tone="${k}">${esc(v.label)}</button>`).join('')}</div></div>
       </div><p class="note">Write {name} in a greeting to include your name.</p></section>
-      <section class="sec"><h2>Voice</h2><div class="box" id="voicebox">${voiceHtml()}</div></section>
+      <section class="sec"><h2>Voice</h2><div class="box keybox" id="elbox">${elevenHtml()}</div><div class="box" id="voicebox">${voiceHtml()}</div><p class="note">${elKey() ? "The phone voice below is used when there's no internet." : 'Without an ElevenLabs key, Easy AI uses the phone voice below.'}</p></section>
       <section class="sec"><h2>Appearance</h2><div class="box"><div class="sr col"><div class="n">Theme</div><div class="tones">${[['light', 'Light'], ['dark', 'Dark'], ['system', 'Match phone']].map(([k, l]) => `<button class="tone${s.theme === k ? ' on' : ''}" data-theme="${k}">${l}</button>`).join('')}</div></div></div></section>
       <section class="sec"><h2>Assistant</h2><div class="box keybox">
         <label for="st-key">Claude API key</label>
@@ -716,6 +717,7 @@
       <div class="box">
         ${WEB ? '' : `<div class="sr"><div><div class="n">Talk from the lock screen</div><div class="d">The power button opens Easy AI Talk without unlocking. Anyone holding your phone could hear your plan.</div></div>${tog('talkLocked', s.talkLocked, 'Talk from the lock screen')}</div>`}
         <div class="sr"><div><div class="n">Voice replies</div><div class="d">Easy AI talks back out loud</div></div>${tog('voiceReplies', s.voiceReplies, 'Voice replies')}</div>
+        ${WEB ? '' : `<div class="sr"><div><div class="n">Talk over Easy AI</div><div class="d">Start talking while it speaks and it stops to listen</div></div>${tog('talkOver', s.talkOver !== false, 'Talk over Easy AI')}</div>`}
         <div class="sr"><div><div class="n">Your name</div><div class="d">Used in greetings</div></div><input class="tinput" id="st-name" value="${esc(s.name)}" placeholder="Name" maxlength="30" style="width:120px;color:var(--ink)" aria-label="Your name"></div>
       </div></section>
       ${permMissing ? '' : permHtml}
@@ -771,6 +773,35 @@
     } catch (e) {
       if (msg) { msg.className = 'status bad'; msg.textContent = EasySync.message(e); }
     }
+  }
+
+  // ---------- natural voice (ElevenLabs) ----------
+  let elVoices = null, elMsg = '';
+  function elKey() { try { return !!N.hasElevenKey(); } catch (e) { return false; } }
+  function elevenHtml() {
+    const key = elKey();
+    let hint = ''; try { hint = N.elevenKeyHint() || ''; } catch (e) { }
+    let cur = ''; try { cur = N.elevenVoice() || ''; } catch (e) { }
+    const list = elVoices && elVoices.length ? elVoices : null;
+    const pick = !key ? '' : list
+      ? `<select class="pick wide" id="st-elvoice" aria-label="Natural voice">${list.map((v) => `<option value="${esc(v.id)}"${v.id === cur || (!cur && v.id === EL_DEFAULT) ? ' selected' : ''}>${esc(v.label)}</option>`).join('')}</select>`
+      : elMsg ? `<span class="status">${esc(elMsg)}</span>` : '';
+    return `<label for="st-elkey">Natural voice (ElevenLabs key)</label>
+      <div class="keyrow"><input id="st-elkey" type="password" placeholder="${key ? esc(hint) : 'Paste your ElevenLabs key'}" autocomplete="off" spellcheck="false"><button class="btn" id="st-elsave">Save</button></div>
+      <span class="status ${key ? 'ok' : ''}">${key ? 'On. Easy AI talks with a natural voice' : 'Off. Get a key at elevenlabs.io'}</span>
+      ${pick}`;
+  }
+  const EL_DEFAULT = '21m00Tcm4TlvDq8ikWAM';
+  let elLoading = false;
+  function loadElVoices() { if (elLoading) return; elLoading = true; elMsg = ''; try { N.elevenVoices(); } catch (e) { elLoading = false; } }
+  function gotElVoices(json) {
+    elLoading = false;
+    let r = {}; try { r = JSON.parse(json); } catch (e) { }
+    let list = [];
+    try { list = (JSON.parse(r.body || '{}').voices || []).map((v) => { const l = v.labels || {}; const bits = [l.gender, l.accent, l.age].filter(Boolean).join(', '); return { id: v.voice_id, label: v.name + (bits ? ' · ' + bits : '') }; }); } catch (e) { }
+    elVoices = list;
+    elMsg = list.length ? '' : r.status === 401 ? "That key didn't work, or it isn't allowed to read voices." : r.status ? "Couldn't load the voices. Easy AI still uses your chosen voice." : 'No internet. Voices will load when you are back online.';
+    if (cur === 'settings' && $('#elbox') && !(document.activeElement && document.activeElement.id === 'st-elkey')) $('#elbox').innerHTML = elevenHtml();
   }
 
   // ---------- voices ----------
@@ -1405,6 +1436,7 @@
     return last < 0 ? { done: [], rest: buf } : { done: splitSentences(buf.slice(0, last)), rest: buf.slice(last) };
   }
   function newSpeech() {
+    bargeStop();
     stopSpeaking();
     const s = { parts: [], ids: [], idx: 0, sent: 0, closed: false, paused: false, over: false };
     s.promise = new Promise((r) => { s.resolve = r; });
@@ -1427,7 +1459,7 @@
   }
   function speak(text) { const s = newSpeech(); spPush(s, text); spClose(s); return s.promise; }
   function stopSpeaking() { const s = sp; try { N.stopSpeaking(); } catch (e) { } if (s) spFinish(s, 'stop'); }
-  function pauseSpeech() { const s = sp; if (!s || s.paused) return; s.paused = true; try { N.pauseSpeaking(); } catch (e) { } s.sent = s.idx; speechUi(); }
+  function pauseSpeech() { const s = sp; if (!s || s.paused) return; bargeStop(); s.paused = true; try { N.pauseSpeaking(); } catch (e) { } s.sent = s.idx; speechUi(); }
   function resumeSpeech() { const s = sp; if (!s || !s.paused) return; s.paused = false; pump(s); if (cur === 'talk') talkStatus('Speaking… tap pause or the mic', true); if (cur === 'call') callStatus('Speaking… tap Talk to reply', true); }
   function onSpoken(id) { const s = sp; if (!s || s.paused) return; if (s.ids[s.idx] === id) { s.idx++; if (s.closed && s.idx >= s.parts.length) spFinish(s, 'done'); } }
   const ICON_PAUSE = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1.2"/><rect x="14" y="5" width="4" height="14" rx="1.2"/></svg>';
@@ -1448,7 +1480,59 @@
   }
   let listenHandler = null;
   function listen(handler) { listenHandler = handler; try { N.listen(); } catch (e) { handler({ type: 'error', code: 'unavailable' }); } }
-  function stopListening() { listenHandler = null; try { N.stopListening(); } catch (e) { } }
+  function stopListening() { barge = null; listenHandler = null; try { N.stopListening(); } catch (e) { } }
+
+  // ---------- talking over Easy AI ----------
+  // While it speaks, it also listens. As soon as you say something that isn't its own voice
+  // coming back through the microphone, it stops talking and hears you out.
+  let barge = null;
+  const normWords = (t) => String(t || '').toLowerCase().replace(/(\d)([a-z])/g, '$1 $2').replace(/[^a-z0-9' ]+/g, ' ').split(/\s+/).filter(Boolean);
+  function isEcho(heard, s) {
+    // only what it has said by now can come back through the mic: this sentence and the one before
+    const said = new Set(normWords(s.parts.slice(Math.max(0, s.idx - 1), s.idx + 1).join(' ')));
+    const w = normWords(heard);
+    return !w.length || w.filter((x) => said.has(x)).length / w.length >= 0.6;
+  }
+  function canBarge() {
+    if (S.settings.talkOver === false || !hasKey() || typeof N.listenOver !== 'function') return false;
+    return !!readPerms().mic;
+  }
+  /** Listen over speech s; onYou gets what you said once you cut in. */
+  function bargeStart(s, onYou, setStatus, onHit) {
+    if (!s || s.over || (barge && barge.s === s) || !canBarge()) return;
+    bargeStop();
+    const b = barge = { s, hit: false, text: '', tries: 0 };
+    const cutIn = () => { b.hit = true; stopSpeaking(); if (onHit) onHit(); };
+    const go = () => {
+      if (barge !== b || s.over || s.paused) { if (barge === b && !b.hit) barge = null; return; }
+      b.tries++;
+      listenHandler = (ev) => {
+        if (barge !== b) return;
+        if (ev.type === 'partial' && ev.text) {
+          if (!b.hit && (normWords(ev.text).length >= 2 || /^(stop|wait|hold on|hang on|pause)\W*$/i.test(ev.text.trim())) && !isEcho(ev.text, s)) cutIn();
+          if (b.hit) { b.text = ev.text; setStatus(ev.text, true); }
+        } else if (ev.type === 'final' || ev.type === 'error') {
+          listenHandler = null;
+          const heard = ev.type === 'final' ? (ev.text || '') : '';
+          if (!b.hit && heard && normWords(heard).length >= 2 && !isEcho(heard, s)) cutIn();
+          if (b.hit) { barge = null; const t = (heard || b.text).trim(); if (t) onYou(t); else setStatus('', false); return; }
+          // it only heard its own voice, or nothing: keep listening while it talks
+          if (!s.over && b.tries < 5) setTimeout(go, ev.type === 'error' ? 300 : 80);
+          else if (barge === b) barge = null;
+        }
+      };
+      try { N.listenOver(); } catch (e) { listenHandler = null; barge = null; }
+    };
+    go();
+  }
+  /** Stop listening over speech, unless you've already started talking. */
+  function bargeStop() {
+    const b = barge;
+    if (!b || b.hit) return;
+    barge = null;
+    listenHandler = null;
+    try { N.stopListening(); } catch (e) { }
+  }
 
   // ---------- Claude ----------
   function hasKey() { try { return !!N.hasApiKey(); } catch (e) { return false; } }
@@ -1823,8 +1907,9 @@ ${planForAI()}`;
     let res = 'done';
     if (s) {
       spClose(s);
-      if (!s.over) talkStatus('Speaking… tap pause or the mic', true);
+      if (!s.over) { talkStatus('Speaking… tap pause or the mic', true); talkBarge(s); }
       res = await s.promise;
+      bargeStop();
     }
     if (res === 'stop' || cur !== 'talk') return; // interrupted: whatever interrupted it takes over
     talkStatus(hasKey() ? 'Tap the mic and talk' : 'Try "Brief my day"', false);
@@ -1832,6 +1917,10 @@ ${planForAI()}`;
     if (convoMode && hasKey() && !opts.error && !opts.last) {
       setTimeout(() => { if (convoMode && cur === 'talk' && !listenHandler && !talkBusy && !sp) talkListen(); }, 80);
     } else convoMode = false;
+  }
+  function talkBarge(s) {
+    if (cur !== 'talk') return;
+    bargeStart(s, (t) => { talkStatus('', false); sendTalk(t); }, talkStatus, () => { convoMode = true; talkStatus('Listening…', true); });
   }
   /** Listen for the next thing you say; a quiet moment ends the conversation. */
   function talkListen() {
@@ -1865,7 +1954,7 @@ ${planForAI()}`;
         // a sentence that names the wrong day is held back; the app gets it corrected first
         if (dayErrors(x).length) { blocked = true; break; }
         shown += (shown ? ' ' : '') + x;
-        if (s) { spPush(s, x); talkStatus('Speaking… tap pause or the mic', true); }
+        if (s) { spPush(s, x); talkStatus('Speaking… tap pause or the mic', true); talkBarge(s); }
       }
       bubble.textContent = blocked ? (shown || 'Checking…') : (shown + ' ' + buf).trim();
       $('#k-msgs').scrollTop = 1e9;
@@ -1900,6 +1989,7 @@ ${planForAI()}`;
     return 'Done.';
   }
   function micTap(onText, setStatus, onQuiet) {
+    bargeStop();
     if (listenHandler) { stopListening(); convoMode = false; setStatus('Stopped listening', false); return; }
     stopSpeaking();
     let last = '';
@@ -1992,6 +2082,7 @@ ${planForAI()}`;
   /** Tap Talk during a call: interrupt the voice and listen to what you say. */
   function callTalk() {
     if (!call || call.ended) return;
+    bargeStop();
     if (listenHandler) { stopListening(); callMicUi(false); callStatus('Tap Talk to speak, or End when done.', false); return; }
     stopSpeaking();
     call.turns = 0;
@@ -2001,7 +2092,10 @@ ${planForAI()}`;
     if (!call || call.ended) return;
     callMicUi(false);
     callStatus('Speaking… tap Talk to reply', true);
-    const res = await speak(text);
+    const p = speak(text);
+    callBarge(sp);
+    const res = await p;
+    bargeStop();
     if (!call || call.ended || res === 'stop') return;
     callAfterSpeaking();
   }
@@ -2014,6 +2108,10 @@ ${planForAI()}`;
       return;
     }
     callStatus('Tap Talk to ask me anything, or End when done.', false);
+  }
+  function callBarge(s) {
+    if (!call || call.ended) return;
+    bargeStart(s, (t) => { callMicUi(false); callReply(t); }, callStatus, () => { call.turns = 0; callMicUi(true); callStatus('Listening…', true); });
   }
   function callListen() {
     if (!call || call.ended) return;
@@ -2066,7 +2164,7 @@ ${planForAI()}`;
       for (const x of o.done) {
         if (dayErrors(x).length) { blocked = true; break; }
         shown += (shown ? ' ' : '') + x;
-        spPush(s, x); callStatus('Speaking… tap Talk to reply', true);
+        spPush(s, x); callStatus('Speaking… tap Talk to reply', true); callBarge(s);
       }
       p.textContent = blocked ? (shown || 'Checking…') : (shown + ' ' + buf).trim();
       $('#b-text').scrollTop = 1e9;
@@ -2077,8 +2175,9 @@ ${planForAI()}`;
     else if (buf.trim()) spPush(s, buf);
     spClose(s);
     callMicUi(false);
-    if (!s.over) callStatus('Speaking… tap Talk to reply', true);
+    if (!s.over) { callStatus('Speaking… tap Talk to reply', true); callBarge(s); }
     const res = await s.promise;
+    bargeStop();
     if (!call || call.ended || res === 'stop') return;
     callAfterSpeaking();
   }
@@ -2212,6 +2311,16 @@ ${planForAI()}`;
         setTimeout(() => { if ($('#voicebox')) $('#voicebox').innerHTML = voiceHtml(); }, 600);
         break;
       case 'st-test': testConnection(); break;
+      case 'st-elpreview': previewVoice(); break;
+      case 'st-elsave': {
+        const v = $('#st-elkey').value.trim();
+        try { N.setElevenKey(v); } catch (er) { }
+        elVoices = null;
+        renderSettings();
+        toast(v ? 'ElevenLabs key saved' : 'ElevenLabs key removed. Using the phone voice');
+        if (v) { loadElVoices(); setTimeout(previewVoice, 400); }
+        break;
+      }
       case 'st-keysave': {
         const v = $('#st-key').value.trim();
         if (v && !/^sk-ant-/.test(v)) { $('#st-keystat').className = 'status bad'; $('#st-keystat').textContent = 'That doesn\'t look like a Claude key. It starts with sk-ant-'; break; }
@@ -2299,6 +2408,7 @@ ${planForAI()}`;
     if (id === 'st-gm') { S.settings.greetMorning = e.target.value.slice(0, 60); save(); renderToday(); }
     if (id === 'st-ge') { S.settings.greetEvening = e.target.value.slice(0, 60); save(); }
     if (id === 'st-voice') { S.settings.voice.name = e.target.value; applyVoice(true); }
+    if (id === 'st-elvoice') { try { N.setElevenVoice(e.target.value); } catch (er) { } previewVoice(); }
     if (id === 'st-engine') { S.settings.voice.engine = e.target.value; S.settings.voice.name = ''; applyVoice(false); toast('Switching voice engine…'); }
     if (id === 'st-rate') { S.settings.voice.rate = Number(e.target.value); applyVoice(true); }
     if (id === 'st-pitch') { S.settings.voice.pitch = Number(e.target.value); applyVoice(true); }
@@ -2332,6 +2442,7 @@ ${planForAI()}`;
     },
     onPermissions() { if (cur === 'settings') renderSettings(); if (cur === 'today') renderSetupCard(); },
     onVoices() { if (cur === 'settings' && $('#voicebox')) $('#voicebox').innerHTML = voiceHtml(); },
+    onElevenVoices(json) { gotElVoices(json); },
     onTheme() { applyTheme(); },
     getState() { return S; },
     applyRemote(tasks, settings, u) {
