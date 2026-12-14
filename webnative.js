@@ -286,6 +286,17 @@
     // the browser never stops the voice to listen, so talking over it is the same as listening
     listenOver: () => window.Native.listen(),
 
+    // link previews come from microlink's free service: websites don't let other sites read their previews
+    linkPreview: (u) => {
+      fetch('https://api.microlink.io/?url=' + encodeURIComponent(u))
+        .then((r) => r.json())
+        .then((j) => {
+          const d = (j && j.status === 'success' && j.data) || {};
+          call('onLinkPreview', JSON.stringify({ url: u, title: d.title || '', image: (d.image && d.image.url) || (d.logo && d.logo.url) || '', site: d.publisher || '' }));
+        })
+        .catch(() => call('onLinkPreview', JSON.stringify({ url: u })));
+    },
+
     hasElevenKey: () => !!get('easyai-eleven', ''),
     elevenKeyHint: () => { const k = get('easyai-eleven', ''); return k.length < 8 ? '' : k.slice(0, 4) + '…' + k.slice(-4); },
     setElevenKey: (k) => { elStop(); elDown = false; set('easyai-eleven', String(k || '').trim()); },

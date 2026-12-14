@@ -553,3 +553,18 @@ html:not(.dark).tinted .fabwrap span{background:rgba(232,239,248,.9)}
 .bl-t{white-space:normal;font-size:17px;line-height:1.5;color:#c9cbd4}
 .ai .bl h4{font-size:17px}.ai .bl li{font-size:16px}.ai .bl-t{font-size:16px}.ai .q{white-space:normal;margin-top:10px;color:#8d909c}.ai .h{white-space:normal;font-weight:800;margin-bottom:10px}
 .ai .bl+.bl,.ai .bl+.bl-t,.ai .bl-t+.bl{margin-top:12px}
+/* Priorities: a starred reminder shows a star and goes first */
+.ti .star{display:inline-block;vertical-align:-2px;margin-right:6px;fill:#e0a526}
+.row.starred .ti{font-weight:800}
+/* Links: tappable, with a preview card in the reminder */
+#l-links{display:flex;flex-direction:column;gap:10px;margin:4px 0 14px}
+.lcard{display:flex;align-items:center;gap:12px;padding:10px;border:1px solid var(--line);border-radius:14px;text-decoration:none;color:inherit;background:var(--card)}
+.lthumb{flex:none;width:64px;height:64px;border-radius:10px;overflow:hidden;display:grid;place-items:center;background:var(--tint);color:var(--blue)}
+.lthumb img{width:100%;height:100%;object-fit:cover;display:block}
+.lthumb svg{width:22px;height:22px}
+.ltx{min-width:0;display:flex;flex-direction:column;gap:2px}
+.ltx b{font-size:15px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.ltx small{font-size:13px;color:var(--mute)}
+a.lnk{color:var(--blue);text-decoration:underline;text-underline-offset:2px}
+.bl li.dn{color:#8d909c}
+.transcript .more{display:flex;flex-direction:column;gap:14px}

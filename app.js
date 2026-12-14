@@ -324,7 +324,8 @@
     return out + '.';
   }
   const doneList = (tl) => listJoin(tl.slice(0, 6).map(item).concat(tl.length > 6 ? [`${tl.length - 6} more`] : []));
-  function buildBrief(kind) {
+  function buildBrief(kind, opt) {
+    opt = opt || {};
     const B = S.settings.brief, d = today(), tmr = addDays(d, 1);
     const k = kind === 'manual' ? partOfDay() : kind;
     const T = TONES[tone()], plain = tone() === 'direct' || tone() === 'professional';
@@ -335,13 +336,35 @@
     // a different turn of phrase from day to day
     let seed = 7; for (const c of d + k) seed = (seed * 31 + c.charCodeAt(0)) | 0;
     let pi = 0; const pick = (arr) => arr[Math.abs(seed + (pi++) * 17) % arr.length];
-    const hey = custom ? who + '.' : tone() === 'direct' ? (name ? name + '.' : '') : tone() === 'professional' ? `Good ${k}${name ? ', ' + name : ''}.` : `Hey${name ? ' ' + name : ''},`;
+    const hey = opt.rest ? '' : custom ? who + '.' : tone() === 'direct' ? (name ? name + '.' : '') : tone() === 'professional' ? `Good ${k}${name ? ', ' + name : ''}.` : `Hey${name ? ' ' + name : ''},`;
     const say = (x) => hey ? `${hey} ${hey.endsWith(',') ? x : x.charAt(0).toUpperCase() + x.slice(1)}` : x.charAt(0).toUpperCase() + x.slice(1);
-    const list = tasksOn(d), left = list.filter((t) => !isDone(t, d)), done = list.filter((t) => isDone(t, d));
+    const all = tasksOn(d), stars = all.filter((t) => t.star);
+    const list = opt.rest ? all.filter((t) => !t.star) : all, left = list.filter((t) => !isDone(t, d)), done = list.filter((t) => isDone(t, d));
     const body = [], sections = [];
     let todaySec = false;
-    const addSec = (title, tl, noTime) => sections.push({ title, items: tl.slice(0, 8).map((t) => ({ time: t.time && !noTime ? fmt12(t.time) : '', label: short(t.title) })), more: Math.max(0, tl.length - 8) });
+    const addSec = (title, tl, noTime, day) => sections.push({ title, items: tl.slice(0, 8).map((t) => ({ time: t.time && !noTime ? fmt12(t.time) : '', label: short(t.title), done: !!day && isDone(t, day) })), more: Math.max(0, tl.length - 8) });
     const addLine = (text) => sections.push({ text });
+    const gm = !custom && !plain && k === 'morning' && !opt.rest ? 'good morning. ' : '';
+    const sayGm = (x) => say(gm ? gm + x.charAt(0).toUpperCase() + x.slice(1) : x);
+    // Priorities: starred reminders come first, and the rest only if you want it
+    if (!opt.rest && stars.length) {
+      const sl = stars.filter((t) => !isDone(t, d)), sd = stars.filter((t) => isDone(t, d));
+      const others = all.filter((t) => !t.star && !isDone(t, d)).length;
+      const pr = (n) => (n === 1 ? 'one priority' : n + ' priorities');
+      let head;
+      if (k === 'evening') {
+        if (!sl.length) head = say(`${plain ? '' : pick(['nice work. ', 'great job. ', 'well done. '])}${sd.length === 1 ? 'Your priority is' : 'Your priorities are'} done: ${doneList(sd)}.`);
+        else head = say(`${sd.length ? `you finished ${doneList(sd)}. ` : ''}${sl.length === 1 ? 'Your priority' : 'Priorities'} still open: ${doneList(sl)}.`);
+        const ts = tasksOn(tmr).filter((t) => t.star && !isDone(t, tmr));
+        if (ts.length) body.push(`Tomorrow's ${ts.length === 1 ? 'priority' : 'priorities'}: ${doneList(ts)}.`);
+      } else if (!sl.length) head = sayGm(`your ${pr(sd.length)} ${sd.length === 1 ? 'is' : 'are'} already done.`);
+      else if (sl.length === 1) head = sayGm(`your priority today is ${item(sl[0])}.`);
+      else head = sayGm(`you've got ${pr(sl.length)} today. ${flow(sl, 'First up')}`);
+      addSec('Priorities', stars, false, d);
+      const q = (others ? `You've got ${others === 1 ? 'one more thing' : others + ' more things'}${k === 'evening' ? ' still open' : ' today'}. ` : '') + 'Want the rest?';
+      if (others) addLine(`${others} more ${k === 'evening' ? 'still open' : 'today'}`);
+      return { head, screenHead: head, body, q, sections, todaySec: true, lean: true, label: k === 'morning' ? 'Morning check-in' : k === 'evening' ? 'Evening check-out' : 'Afternoon brief' };
+    }
     const shortList = (tl) => listJoin(tl.slice(0, 4).map((t) => short(t.title)).concat(tl.length > 4 ? [`${tl.length - 4} more`] : []));
     let head, screenHead;
     if (k === 'evening') {
@@ -362,7 +385,7 @@
         if (od.length) { addSec('From earlier', od, true); body.push(`And from earlier, ${shortList(od)} ${isAre(od.length)} still waiting.`); }
       }
     } else {
-      const g = !custom && !plain && k === 'morning' ? 'good morning. ' : '';
+      const g = gm;
       const sayG = (x) => say(g ? g + x.charAt(0).toUpperCase() + x.slice(1) : x);
       if (!list.length) { head = sayG(`your day's clear, nothing planned.`); screenHead = screenOpen('your day is clear.'); }
       else if (!left.length) { head = sayG(`you're all done for today${plain ? '.' : ', nice.'}`); screenHead = screenOpen('everything for today is done.'); }
@@ -417,13 +440,53 @@
         : 'Want me to change anything?';
       q = (q ? q + ' ' : '') + ask;
     }
+    if (opt.rest) { head = !list.length ? "That's everything for today." : "Here's the rest. " + head; screenHead = head; }
     return { head, screenHead, body, q, sections, todaySec, label: k === 'morning' ? 'Morning check-in' : k === 'evening' ? 'Evening check-out' : 'Afternoon brief' };
   }
+  function dayBrief(day, opt) {
+    opt = opt || {};
+    const name = (S.settings.name || '').trim();
+    const when = day === addDays(today(), 1) ? 'tomorrow' : DOW[parse(day).getDay()];
+    const all = tasksOn(day).filter((t) => !isDone(t, day)), stars = all.filter((t) => t.star);
+    const cap = (x) => x.charAt(0).toUpperCase() + x.slice(1);
+    const hey = opt.rest || !name ? '' : `Hey ${name}, `;
+    let head, q = '', list = all, title = cap(when) + "'s schedule";
+    if (!opt.rest && stars.length && stars.length < all.length) {
+      list = stars; title = 'Priorities';
+      head = stars.length === 1 ? `${when}'s priority is ${item(stars[0])}.` : `${when} you've got ${stars.length} priorities. ${flow(stars, 'First up')}`;
+      q = `You've got ${all.length - stars.length === 1 ? 'one more thing' : all.length - stars.length + ' more things'}. Want the rest?`;
+    } else {
+      if (opt.rest) list = all.filter((t) => !t.star);
+      head = !list.length ? `${when} is clear so far.` : list.length === 1 ? `${when} you've just got one thing: ${item(list[0])}.` : `${when} you've got ${things(list.length)}. ${flow(list, 'First up')}`;
+    }
+    head = opt.rest ? "Here's the rest. " + cap(head) : hey ? hey + head : cap(head);
+    const sections = list.length ? [{ title, items: list.slice(0, 8).map((t) => ({ time: t.time ? fmt12(t.time) : '', label: short(t.title) })), more: Math.max(0, list.length - 8) }] : [];
+    return { head, screenHead: head, body: [], q, sections, todaySec: !!list.length, lean: !!q, label: 'Brief' };
+  }
+  // "brief me", "brief me about tomorrow", "run me through Friday": answered by the app itself
+  function briefAsk(text) {
+    const x = String(text || '').toLowerCase();
+    if (!/\b(brief|briefing|rundown|run me through|run through)\b/.test(x)) return null;
+    if (/\b(change|set|move|turn|switch|schedule|time|times|alarm|call me)\b|\bat \d/.test(x)) return null; // that's about the brief call times
+    if (/\btomorrow\b/.test(x)) return { day: addDays(today(), 1) };
+    const dn = DOW.findIndex((w) => new RegExp('\\b' + w.toLowerCase() + '\\b').test(x));
+    if (dn >= 0) { let dd = addDays(today(), 1); while (parse(dd).getDay() !== dn) dd = addDays(dd, 1); return { day: dd }; }
+    return { day: null };
+  }
+  /** Builds the brief that answers a "brief me" request, and what "the rest" would be. */
+  async function askedBrief(ask) {
+    wantShort.clear();
+    const make = (o) => (ask.day ? dayBrief(ask.day, o) : buildBrief('manual', o));
+    make();
+    if (wantShort.size && hasKey()) await warmShort([...wantShort]);
+    return { b: make(), rest: () => make({ rest: true }) };
+  }
+  const YES_RE = /^(yes|yeah|yep|yup|sure|ok|okay|go on|go ahead|please|tell me|the rest|sure thing)\b/i;
   const briefText = (b) => [b.head, ...b.body, b.q].filter(Boolean).join(' ');
   // On screen the brief is a list: "Today completed", "Tomorrow's schedule"... with "9am: Express View" rows.
   function briefHtml(b) {
     const secs = b.sections.map((s) => s.text ? `<p class="bl-t">${esc(s.text)}</p>`
-      : `<div class="bl"><h4>${esc(s.title)}</h4><ul>${s.items.map((i) => `<li>${i.time ? `<b>${esc(i.time)}:</b> ` : ''}${esc(i.label)}</li>`).join('')}${s.more ? `<li>and ${s.more} more</li>` : ''}</ul></div>`).join('');
+      : `<div class="bl"><h4>${esc(s.title)}</h4><ul>${s.items.map((i) => `<li${i.done ? ' class="dn"' : ''}>${i.time ? `<b>${esc(i.time)}:</b> ` : ''}${esc(i.label)}${i.done ? ' ✓' : ''}</li>`).join('')}${s.more ? `<li>and ${s.more} more</li>` : ''}</ul></div>`).join('');
     return (b.todaySec ? '' : `<p class="h">${esc(b.screenHead || b.head)}</p>`) + secs + (b.q ? `<p class="q">${esc(b.q)}</p>` : '');
   }
   /** Builds the brief, first asking Claude for short names when there are long titles. */
@@ -515,8 +578,67 @@
     const c = 56.55, f = total ? Math.max(done ? 2 : 0, c * done / total) : 0;
     return `<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" class="ringbg" stroke-width="3"/><circle cx="12" cy="12" r="9" fill="none" class="ringfg" stroke-width="3" stroke-linecap="round" stroke-dasharray="${f.toFixed(1)} ${c}" transform="rotate(-90 12 12)"/></svg>`;
   }
+  const ICON_STAR = '<svg class="star" width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg>';
+  const ICON_LINK = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/></svg>';
+  // ---------- links: tappable, with a picture preview ----------
+  const URL_RE = /\b(?:https?:\/\/|www\.)[^\s<>"']*[^\s<>"'.,;:!?)\]]/gi;
+  const fullUrl = (u) => (/^https?:/i.test(u) ? u : 'https://' + u);
+  const linksIn = (x) => (String(x || '').match(URL_RE) || []).map(fullUrl);
+  function linksOf(t) {
+    const all = linksIn(t.title).concat(linksIn(t.notes), ...stepsOf(t).map((s) => linksIn(s.text)));
+    return all.filter((u, i) => all.indexOf(u) === i);
+  }
+  function hostOf(u) { try { return new URL(fullUrl(u)).hostname.replace(/^www\./, ''); } catch (e) { return ''; } }
+  const stripLinks = (x) => String(x || '').replace(URL_RE, ' ').replace(/\s{2,}/g, ' ').trim();
+  /** Text with its links turned into tappable ones (the link shows as its site name). */
+  function linkify(x) {
+    const str = String(x || '');
+    let out = '', last = 0;
+    str.replace(URL_RE, (m, at) => {
+      out += esc(str.slice(last, at)) + `<a class="lnk" href="${esc(fullUrl(m))}">${esc(hostOf(m) || m)}</a>`;
+      last = at + m.length;
+      return m;
+    });
+    return out + esc(str.slice(last));
+  }
+  function openLink(u) {
+    try { if (N.openUrl) { N.openUrl(u); return; } } catch (e) { }
+    window.open(u, '_blank', 'noopener');
+  }
+  // previews are kept on the phone so each link is only looked up once
+  const PREV = (() => { try { return JSON.parse(localStorage.getItem('easyai-previews') || '{}'); } catch (e) { return {}; } })();
+  const prevAsked = {};
+  function previewOf(u) {
+    if (PREV[u]) return PREV[u];
+    if (!prevAsked[u]) { prevAsked[u] = 1; try { if (N.linkPreview) N.linkPreview(u); } catch (e) { } }
+    return null;
+  }
+  function gotPreview(json) {
+    let p = null; try { p = JSON.parse(json); } catch (e) { }
+    if (!p || !p.url) return;
+    PREV[p.url] = { title: (p.title || '').slice(0, 140), image: p.image || '', site: p.site || '' };
+    const keys = Object.keys(PREV); if (keys.length > 300) keys.slice(0, keys.length - 300).forEach((k) => delete PREV[k]);
+    try { localStorage.setItem('easyai-previews', JSON.stringify(PREV)); } catch (e) { }
+    if (cur === 'list') renderLinks();
+  }
+  function cardHtml(u) {
+    const p = previewOf(u) || {};
+    const img = /^https?:/i.test(p.image || '') ? `<img src="${esc(p.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ICON_LINK;
+    return `<a class="lcard" href="${esc(u)}"><span class="lthumb">${img}</span><span class="ltx"><b>${esc(p.title || hostOf(u))}</b><small>${esc(p.site || hostOf(u))}</small></span></a>`;
+  }
+  function renderLinks() {
+    const t = listOpen && findTask(listOpen.id), box = $('#l-links');
+    if (!box) return;
+    const links = t ? linksOf(t) : [];
+    box.innerHTML = links.map(cardHtml).join('');
+    box.classList.toggle('hide', !links.length);
+  }
+  document.addEventListener('error', (e) => { if (e.target.tagName === 'IMG' && e.target.closest('.lthumb')) e.target.replaceWith(document.createRange().createContextualFragment(ICON_LINK)); }, true);
+
+  // starred reminders are the day's priorities: they go first
+  const starFirst = (list) => list.filter((t) => t.star).concat(list.filter((t) => !t.star));
   function rowsHtml(list, day, nextId) {
-    return list.map((t) => {
+    return starFirst(list).map((t) => {
       const done = isDone(t, day);
       const meta = [];
       const sc = stepCount(t, day);
@@ -524,11 +646,14 @@
       const rl = !done && t.time ? remindLabel(t.remind) : '';
       if (rl) meta.push(`<span class="mi">${ICON_BELL}${esc(rl)}</span>`);
       if (repeatLabel(t)) meta.push(`<span class="mi">${esc(repeatLabel(t))}</span>`);
-      if (t.notes) meta.push(`<span class="mi">${esc(t.notes.length > 40 ? t.notes.slice(0, 40) + '…' : t.notes)}</span>`);
-      return `<div class="row${done ? ' done' : ''}${t.id === nextId ? ' next' : ''}">
+      const links = linksOf(t);
+      if (links.length) meta.push(`<span class="mi">${ICON_LINK}${esc(hostOf(links[0]))}${links.length > 1 ? ' +' + (links.length - 1) : ''}</span>`);
+      const notes = stripLinks(t.notes || '');
+      if (notes) meta.push(`<span class="mi">${esc(notes.length > 40 ? notes.slice(0, 40) + '…' : notes)}</span>`);
+      return `<div class="row${done ? ' done' : ''}${t.id === nextId ? ' next' : ''}${t.star ? ' starred' : ''}">
         <button class="tm${t.time ? '' : ' any'}" data-time="${esc(t.id)}" data-day="${day}" aria-label="Change time for ${esc(t.title)}">${t.time ? esc(fmt12full(t.time)) : 'Any time'}</button>
         <button class="chk" data-done="${esc(t.id)}" data-day="${day}" aria-label="${done ? 'Mark not done' : 'Mark done'}: ${esc(t.title)}">${!done && sc.total ? `<span class="ringwrap">${ringSvg(sc.done, sc.total)}</span>` : `<span>${done ? ICON_CHECK : ''}</span>`}</button>
-        <button class="tibtn" data-edit="${esc(t.id)}" data-day="${day}" aria-label="Open ${esc(t.title)}${sc.total ? ', ' + sc.done + ' of ' + sc.total + ' steps done' : ''}"><span class="ti">${esc(t.title)}</span>${meta.length ? `<span class="meta">${meta.join('<span aria-hidden="true">·</span>')}</span>` : ''}</button>
+        <button class="tibtn" data-edit="${esc(t.id)}" data-day="${day}" aria-label="Open ${esc(t.title)}${sc.total ? ', ' + sc.done + ' of ' + sc.total + ' steps done' : ''}"><span class="ti">${t.star ? ICON_STAR : ''}${esc(stripLinks(t.title) || hostOf(links[0] || '') || t.title)}</span>${meta.length ? `<span class="meta">${meta.join('<span aria-hidden="true">·</span>')}</span>` : ''}</button>
         ${done ? '<span></span>' : `<button class="mv" data-move="${esc(t.id)}" data-day="${day}" aria-label="Move ${esc(t.title)} to the next day">${ICON_MOVE}</button>`}
       </div>`;
     }).join('');
@@ -1027,7 +1152,16 @@
   }, { passive: false, capture: true });
   document.addEventListener('click', (e) => { if (suppressClick) { e.stopPropagation(); e.preventDefault(); } }, true);
 
-  // ---------- long-press a reminder: delete or edit ----------
+  // ---------- long-press a reminder: star it as a priority ----------
+  let toastMore = null;
+  function toggleStar(t, day) {
+    snapshot();
+    t.star = !t.star;
+    if (!t.star) delete t.star;
+    commit();
+    toast(t.star ? '★ Priority' : 'No longer a priority', false, { label: 'More', fn: () => openRowMenu(t, day) });
+  }
+  // ---------- the More menu: delete or edit ----------
   let menuFor = null;
   function openRowMenu(t, day) {
     menuFor = { id: t.id, day };
@@ -1174,7 +1308,7 @@
       try { navigator.vibrate && navigator.vibrate(30); } catch (er) { }
       const t = findTask(b.dataset.move || b.dataset.edit);
       if (!t) return;
-      if (b.dataset.move) openMove(t, b.dataset.day); else openRowMenu(t, b.dataset.day);
+      if (b.dataset.move) openMove(t, b.dataset.day); else toggleStar(t, b.dataset.day);
     }, 480);
   });
   ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => document.addEventListener(ev, () => clearTimeout(pressTimer)));
@@ -1247,12 +1381,13 @@
     $('#l-steps').innerHTML = c.total ? stepsOf(t).map((s) => {
       const d = stepDone(t, s, day);
       return `<div class="step${d ? ' done' : ''}">
-        <button class="sbtn" data-step="${esc(s.id)}" role="checkbox" aria-checked="${d}"><span class="sbox">${d ? ICON_CHECK : ''}</span><span class="stx">${esc(s.text)}</span></button>
+        <button class="sbtn" data-step="${esc(s.id)}" role="checkbox" aria-checked="${d}"><span class="sbox">${d ? ICON_CHECK : ''}</span><span class="stx">${linkify(s.text)}</span></button>
         <span class="sgrip" data-grip="${esc(s.id)}" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg></span>
         <button class="sdel" data-stepdel="${esc(s.id)}" aria-label="Delete checklist item: ${esc(s.text)}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
       </div>`;
     }).join('') : '';
     $('#l-hint').classList.toggle('hide', !c.total);
+    renderLinks();
     $('#l-delete').textContent = t.repeat ? 'Delete…' : 'Delete this reminder';
   }
   function openAddStep() {
@@ -1404,9 +1539,11 @@
 
   // ---------- toast ----------
   let toastTimer = null;
-  function toast(msg, canUndo) {
+  function toast(msg, canUndo, more) {
+    toastMore = more || null;
     $('#toast-t').textContent = msg;
-    $('#toast-undo').classList.toggle('hide', !canUndo);
+    $('#toast-undo').textContent = more ? more.label : 'Undo';
+    $('#toast-undo').classList.toggle('hide', !canUndo && !more);
     $('#toast').classList.add('on');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => $('#toast').classList.remove('on'), 3500);
@@ -1438,7 +1575,7 @@
   function newSpeech() {
     bargeStop();
     stopSpeaking();
-    const s = { parts: [], ids: [], idx: 0, sent: 0, closed: false, paused: false, over: false };
+    const s = { parts: [], ids: [], idx: 0, sent: 0, closed: false, paused: false, over: false, t0: Date.now() };
     s.promise = new Promise((r) => { s.resolve = r; });
     sp = s;
     speechUi();
@@ -1487,12 +1624,25 @@
   // coming back through the microphone, it stops talking and hears you out.
   let barge = null;
   const normWords = (t) => String(t || '').toLowerCase().replace(/(\d)([a-z])/g, '$1 $2').replace(/[^a-z0-9' ]+/g, ' ').split(/\s+/).filter(Boolean);
-  function isEcho(heard, s) {
-    // only what it has said by now can come back through the mic: this sentence and the one before
-    const said = new Set(normWords(s.parts.slice(Math.max(0, s.idx - 1), s.idx + 1).join(' ')));
-    const w = normWords(heard);
-    return !w.length || w.filter((x) => said.has(x)).length / w.length >= 0.6;
+  // a misheard word still counts as its own voice: "ed" for "Edd", "fancies" for "Fancy"
+  function near(a, b) {
+    if (a === b) return true;
+    if (a.length >= 2 && b.length >= 2 && (a.startsWith(b) || b.startsWith(a))) return true;
+    if (Math.abs(a.length - b.length) > 1 || a.length < 4) return false;
+    let i = 0; while (i < a.length && a[i] === b[i]) i++;
+    return a.slice(i + 1) === b.slice(i + 1) || a.slice(i + 1) === b.slice(i) || a.slice(i) === b.slice(i + 1);
   }
+  /** Words you said that aren't an echo of what it's saying (this sentence and the one before). */
+  function newWords(heard, s) {
+    const said = normWords(s.parts.slice(Math.max(0, s.idx - 1), s.idx + 1).join(' '));
+    return normWords(heard).filter((w) => !said.some((x) => near(w, x)));
+  }
+  function isEcho(heard, s) {
+    const w = normWords(heard);
+    return !w.length || newWords(heard, s).length / w.length < 0.5;
+  }
+  // you've really cut in: 3 or more of your own words (or "stop"), and not in its first moments of talking
+  const cutsIn = (heard, s) => Date.now() - s.t0 > 1500 && (/^(stop|wait|hold on|hang on|pause)\W*$/i.test(String(heard).trim()) || (newWords(heard, s).length >= 3 && !isEcho(heard, s)));
   function canBarge() {
     if (S.settings.talkOver === false || !hasKey() || typeof N.listenOver !== 'function') return false;
     return !!readPerms().mic;
@@ -1509,12 +1659,12 @@
       listenHandler = (ev) => {
         if (barge !== b) return;
         if (ev.type === 'partial' && ev.text) {
-          if (!b.hit && (normWords(ev.text).length >= 2 || /^(stop|wait|hold on|hang on|pause)\W*$/i.test(ev.text.trim())) && !isEcho(ev.text, s)) cutIn();
+          if (!b.hit && cutsIn(ev.text, s)) cutIn();
           if (b.hit) { b.text = ev.text; setStatus(ev.text, true); }
         } else if (ev.type === 'final' || ev.type === 'error') {
           listenHandler = null;
           const heard = ev.type === 'final' ? (ev.text || '') : '';
-          if (!b.hit && heard && normWords(heard).length >= 2 && !isEcho(heard, s)) cutIn();
+          if (!b.hit && heard && cutsIn(heard, s)) cutIn();
           if (b.hit) { barge = null; const t = (heard || b.text).trim(); if (t) onYou(t); else setStatus('', false); return; }
           // it only heard its own voice, or nothing: keep listening while it talks
           if (!s.over && b.tries < 5) setTimeout(go, ev.type === 'error' ? 300 : 80);
@@ -1639,6 +1789,7 @@
 Now: ${DOW[n.getDay()]} ${n.getDate()} ${MON[n.getMonth()]} ${n.getFullYear()} (${d}), ${pad(n.getHours())}:${pad(n.getMinutes())}${tz ? ' ' + tz : ''}.
 Your replies are shown and read aloud, so write the way a person speaks: 1 to 3 short sentences, natural contractions, no markdown, no lists, no emoji, say times like "4pm" or "10:30am", say days like "tomorrow" or "Friday".
 Your speaking style: ${TONES[tone()].say}.
+Asking for a brief or a rundown ("brief me", "brief me about tomorrow") is a question, never a command: don't change the brief times for it.
 Commands (add, change, move, mark done, delete, set brief times): carry them out with the tools silently, then reply with exactly "Done." and nothing else. Do not repeat back what you did, the time, or the details. Several commands at once: still just "Done."
 Only speak more when you must: if a command is unclear or missing something essential, ask one short question; if a tool fails, say so in one short sentence.
 Questions (what's left, what's tomorrow, anything else): answer briefly and naturally, like a person talking. If they are just chatting, chat back briefly and warmly. If they say goodbye or that's all, say a short goodbye.
@@ -1842,10 +1993,10 @@ ${planForAI()}`;
         const fixed = errs.filter((e, i, a) => a.findIndex((x) => x.title === e.title) === i).map((e) => `${e.title} is ${e.when}.`).join(' ');
         return { text: fixed, corrected: true };
       }
-      return { text: out || 'Done.', corrected: fixes > 0 };
+      return { text: out || (changed ? 'Done.' : "Sorry, I didn't catch that. Could you say it again?"), corrected: fixes > 0 };
     }
     if (changed) commit();
-    return { text: 'Done.' };
+    return { text: changed ? 'Done.' : "Sorry, I didn't catch that. Could you say it again?" };
   }
 
   /** Opened by the power button: straight to Talk with the mic on. */
@@ -1927,12 +2078,23 @@ ${planForAI()}`;
     convoMode = true;
     micTap(sendTalk, talkStatus, () => { convoMode = false; });
   }
+  let talkRest = null;
   async function sendTalk(text) {
     text = String(text || '').trim();
     if (!text || talkBusy) return;
     talkBusy = true;
     addMsg('me', text);
     stopSpeaking();
+    // "yes" to "Want the rest?", or "brief me about tomorrow": the app answers these itself
+    const rest = talkRest; talkRest = null;
+    const ask = rest && YES_RE.test(text) ? null : briefAsk(text);
+    if ((rest && YES_RE.test(text)) || ask) {
+      let b;
+      if (ask) { talkStatus('Getting your brief…', true); const r = await askedBrief(ask); b = r.b; talkRest = b.lean ? r.rest : null; } else b = rest();
+      talkBusy = false;
+      await reply(briefText(b), { html: briefHtml(b) });
+      return;
+    }
     if (!hasKey()) {
       const local = localAnswer(text);
       talkBusy = false;
@@ -2075,6 +2237,7 @@ ${planForAI()}`;
       call.text = briefText(b);
     }
     $('#b-text').innerHTML = briefHtml(b);
+    call.rest = b.lean ? () => buildBrief(kind, { rest: true }) : null;
     callSay(call.text);
   }
   function callStatus(t, live) { $('#b-status').textContent = t; $('#b-bars').classList.toggle('live', !!live); }
@@ -2135,6 +2298,18 @@ ${planForAI()}`;
     call.turns++;
     const you = document.createElement('p'); you.className = 'you'; you.textContent = '“' + text + '”';
     $('#b-text').appendChild(you);
+    // "yes" to "Want the rest?", or "brief me about tomorrow": the app answers these itself
+    const rest = call.rest; call.rest = null;
+    const ask = rest && YES_RE.test(text) ? null : briefAsk(text);
+    if ((rest && YES_RE.test(text)) || ask) {
+      let b;
+      if (ask) { callStatus('Getting your brief…', true); const r = await askedBrief(ask); b = r.b; if (!call || call.ended) return; call.rest = b.lean ? r.rest : null; } else b = rest();
+      const div = document.createElement('div'); div.className = 'more'; div.innerHTML = briefHtml(b);
+      $('#b-text').appendChild(div);
+      $('#b-text').scrollTop = 1e9;
+      callSay(briefText(b));
+      return;
+    }
     if (/^(no|nope|nothing|that'?s all|bye|goodbye|thanks|thank you|end)\b/i.test(text)) {
       const p = document.createElement('p'); p.className = 'b'; p.textContent = 'Okay. Have a great ' + (call.kind === 'evening' ? 'evening' : 'day') + '!';
       $('#b-text').appendChild(p);
@@ -2195,6 +2370,8 @@ ${planForAI()}`;
 
   // ---------- events ----------
   document.addEventListener('click', (e) => {
+    const lk = e.target.closest('a.lnk, a.lcard');
+    if (lk) { e.preventDefault(); e.stopPropagation(); openLink(lk.getAttribute('href')); return; }
     const el = e.target.closest('button');
     if (!el) return;
     const ds = el.dataset;
@@ -2258,7 +2435,7 @@ ${planForAI()}`;
     if (ds.fix) { try { N.fixPermission(ds.fix); } catch (er) { } return; }
     if (ds.test) { try { N.testRing(ds.test); } catch (er) { } toast(ds.test === 'brief' ? 'A test brief call rings in 5 seconds' : 'A test reminder rings in 5 seconds'); return; }
     if (ds.chip) {
-      if (ds.chip === 'brief') { addMsg('me', 'Brief my day'); freshBrief('manual', () => talkStatus('Getting your brief…', true)).then((b) => reply(briefText(b), { html: briefHtml(b) })); }
+      if (ds.chip === 'brief') { addMsg('me', 'Brief my day'); freshBrief('manual', () => talkStatus('Getting your brief…', true)).then((b) => { talkRest = b.lean ? () => buildBrief('manual', { rest: true }) : null; reply(briefText(b), { html: briefHtml(b) }); }); }
       else if (ds.chip === 'left') { addMsg('me', "What's left today?"); reply(leftText()); }
       else if (ds.chip === 'move') { addMsg('me', 'Move unfinished to tomorrow'); reply(moveUnfinished()); }
       return;
@@ -2289,6 +2466,7 @@ ${planForAI()}`;
       case 'b-plan': endCall(); break;
       case 'b-end': endCall(); break;
       case 'toast-undo':
+        if (toastMore) { const m = toastMore; toastMore = null; $('#toast').classList.remove('on'); m.fn(); break; }
         if (undoSnap) {
           const u = JSON.parse(undoSnap);
           S.tasks = u.tasks || []; S.trash = u.trash || [];
@@ -2443,6 +2621,7 @@ ${planForAI()}`;
     onPermissions() { if (cur === 'settings') renderSettings(); if (cur === 'today') renderSetupCard(); },
     onVoices() { if (cur === 'settings' && $('#voicebox')) $('#voicebox').innerHTML = voiceHtml(); },
     onElevenVoices(json) { gotElVoices(json); },
+    onLinkPreview(json) { gotPreview(json); },
     onTheme() { applyTheme(); },
     getState() { return S; },
     applyRemote(tasks, settings, u) {
