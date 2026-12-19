@@ -53,7 +53,8 @@
     theme: 'light', chime: 'chime_soft_glass', ringtone: 'ring_sunrise', talkLocked: true,
     voice: { engine: '', name: '', rate: 0.95, pitch: 1.0 },
     keepDays: 30,
-    brief: { today: true, steps: true, pending: true, tomorrow: true, finished: false, week: false }
+    brief: { today: true, steps: true, pending: true, tomorrow: true, finished: false, week: false },
+    goals: {}
   };
   let S = { tasks: [], trash: [], settings: JSON.parse(JSON.stringify(DEF)), onboarded: false };
 
@@ -67,6 +68,8 @@
       S.settings = Object.assign({}, DEF, o.settings || {});
       S.settings.brief = Object.assign({}, DEF.brief, (o.settings || {}).brief || {});
       S.settings.voice = Object.assign({}, DEF.voice, (o.settings || {}).voice || {});
+      const g = (o.settings || {}).goals;
+      S.settings.goals = g && typeof g === 'object' && !Array.isArray(g) ? Object.assign({}, g) : {};
       if (MODELS.includes(S.settings.model)) MODEL = S.settings.model;
       S.onboarded = !!o.onboarded;
       purgeTrash();
@@ -500,8 +503,8 @@
   }
 
   // ---------- navigation ----------
-  const BAR_LIGHT = { today: ['#e8eff8', true], calendar: ['#ffffff', true], settings: ['#f4f5f8', true], list: ['#e8eff8', true], history: ['#f4f5f8', true], talk: ['#16181d', false], ring: ['#e8eff8', true], incoming: ['#16181d', false], call: ['#16181d', false] };
-  const BAR_DARK = { today: ['#172131', false], calendar: ['#121318', false], settings: ['#121318', false], list: ['#172131', false], history: ['#121318', false], talk: ['#16181d', false], ring: ['#172131', false], incoming: ['#16181d', false], call: ['#16181d', false] };
+  const BAR_LIGHT = { today: ['#e8eff8', true], calendar: ['#ffffff', true], settings: ['#f4f5f8', true], list: ['#e8eff8', true], history: ['#f4f5f8', true], plan: ['#f4f5f8', true], talk: ['#16181d', false], ring: ['#e8eff8', true], incoming: ['#16181d', false], call: ['#16181d', false] };
+  const BAR_DARK = { today: ['#172131', false], calendar: ['#121318', false], settings: ['#121318', false], list: ['#172131', false], history: ['#121318', false], plan: ['#121318', false], talk: ['#16181d', false], ring: ['#172131', false], incoming: ['#16181d', false], call: ['#16181d', false] };
   let isDark = false;
   function applyTheme() {
     const t = S.settings.theme;
@@ -518,6 +521,7 @@
   const wide = desk; // alias
   let base = 'today';
   function show(name, push) {
+    const prev = cur;
     if (push !== false && cur !== name && !['ring', 'incoming'].includes(cur)) stack.push(cur);
     cur = name;
     const OVER = ['talk', 'ring', 'incoming', 'call'];
@@ -534,7 +538,7 @@
     } else {
       $('#nav').classList.toggle('hide', !['today', 'calendar', 'settings'].includes(name === 'list' ? base : name));
     }
-    const navOn = { history: 'settings', list: 'today' }[base] || base;
+    const navOn = { history: 'settings', list: 'today', plan: 'today' }[base] || base;
     $$('#nav button[data-nav]').forEach((b) => b.classList.toggle('on', b.dataset.nav === (W || name === 'list' ? navOn : name)));
     const bar = (isDark ? BAR_DARK : BAR_LIGHT)[name] || BAR_LIGHT.today;
     try { N.setStatusBar(bar[0], bar[1]); } catch (e) { }
@@ -542,7 +546,8 @@
     paintToday();
     // Clean up desktop title input when leaving list
     if (name !== 'list') { const ti = $('#l-titleinput'); if (ti) { ti.blur(); ti.remove(); ['#l-timepill', '#l-ok'].forEach((q) => { const x = $(q); if (x) x.remove(); }); $('#l-title').classList.remove('hide'); $('#l-rename').classList.remove('hide'); } }
-    if (name === 'settings') renderSettings();
+    if (name === 'settings') { if (prev !== 'settings' && prev !== 'history' && $('#set-q')) $('#set-q').value = ''; renderSettings(); }
+    if (name === 'plan') renderPlan();
     if (visible.has('calendar')) renderCalendar();
     if (visible.has('today')) renderToday();
     if (name === 'list') renderList();
@@ -558,7 +563,8 @@
     if (cur === 'ring' || cur === 'incoming') return true;
     if (cur === 'talk') { leaveTalk(); return true; }
     if (cur === 'list' && $('#l-titleinput')) { $('#l-titleinput').blur(); return true; }
-    if (cur === 'list' || cur === 'history') { goBack(); return true; }
+    if (cur === 'plan' && goalEdit) { goalEdit = null; renderPlan(); return true; }
+    if (cur === 'list' || cur === 'history' || cur === 'plan') { goBack(); return true; }
     if (cur !== 'today') { stack.length = 0; show('today', false); return true; }
     return false;
   }
@@ -578,6 +584,7 @@
     const c = 56.55, f = total ? Math.max(done ? 2 : 0, c * done / total) : 0;
     return `<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" class="ringbg" stroke-width="3"/><circle cx="12" cy="12" r="9" fill="none" class="ringfg" stroke-width="3" stroke-linecap="round" stroke-dasharray="${f.toFixed(1)} ${c}" transform="rotate(-90 12 12)"/></svg>`;
   }
+  const ICON_TRASH = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 002 2h6a2 2 0 002-2l1-12M9 7V4h6v3"/></svg>';
   const ICON_STAR = '<svg class="star" width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg>';
   const ICON_LINK = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/></svg>';
   // ---------- links: tappable, with a picture preview ----------
@@ -770,6 +777,264 @@
     $('#c-plan').classList.remove('pairtoday');
   }
 
+  // ---------- your plan: the day, week, month and year ahead, each with its own goal ----------
+  // A quiet extra: tapping "Today's plan" opens it. Goals live in settings so they follow you to the computer.
+  let plan = { view: 'week', at: today() }, goalEdit = null;
+  const MON3 = (m) => MON[m].slice(0, 3);
+  const WEEKN = ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth'];
+  const ICON_FLAG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></svg>';
+  const weekStart = (k) => addDays(k, -parse(k).getDay());
+  const monthEnd = (mk) => { const p = parse(mk + '-01'); return ymd(new Date(p.getFullYear(), p.getMonth() + 1, 0)); };
+  const dayShort = (k) => { const p = parse(k); return DOW[p.getDay()].slice(0, 3) + ' ' + p.getDate(); };
+  function goalsMap() { const g = S.settings.goals; if (!g || typeof g !== 'object' || Array.isArray(g)) S.settings.goals = {}; return S.settings.goals; }
+  function planKey() {
+    const a = plan.at;
+    return plan.view === 'day' ? 'd:' + a : plan.view === 'week' ? 'w:' + weekStart(a) : plan.view === 'month' ? 'm:' + a.slice(0, 7) : 'y:' + a.slice(0, 4);
+  }
+  /** "6 – 12 December", or "27 Dec – 2 Jan" when a week crosses months. */
+  function rangeText(a, b, short) {
+    const pa = parse(a), pb = parse(b);
+    if (a === b) return pa.getDate() + ' ' + (short ? MON3(pa.getMonth()) : MON[pa.getMonth()]);
+    if (pa.getMonth() === pb.getMonth()) return pa.getDate() + ' – ' + pb.getDate() + ' ' + (short ? MON3(pa.getMonth()) : MON[pa.getMonth()]);
+    return pa.getDate() + ' ' + MON3(pa.getMonth()) + ' – ' + pb.getDate() + ' ' + MON3(pb.getMonth());
+  }
+  /** Every reminder on every day from a to b: [{ k: day, t: task }]. */
+  function occList(a, b) { const out = []; for (let k = a; k <= b; k = addDays(k, 1)) tasksOn(k).forEach((t) => out.push({ k, t })); return out; }
+  /** How many different reminders are still to do from a to b (a repeat counts once). */
+  function openDistinct(a, b) { const ids = new Set(); occList(a, b).forEach(({ k, t }) => { if (!isDone(t, k)) ids.add(t.id); }); return ids.size; }
+  const nRem = (n, word) => n + (n === 1 ? ' reminder' : ' reminders') + (word ? ' ' + word : '');
+  function periodSub(a, b) {
+    const td = today();
+    if (b < td) return 'Already past';
+    const n = openDistinct(a < td ? td : a, b);
+    if (a <= td) return n ? nRem(n, 'left') : 'Nothing left to do';
+    return n ? nRem(n, 'planned') : 'Nothing planned yet';
+  }
+  function planHead() {
+    const td = today(), a = plan.at, p = parse(a), nowY = new Date().getFullYear();
+    const yr = (y) => (y !== nowY ? ' ' + y : '');
+    if (plan.view === 'day') {
+      const name = a === td ? 'Today' : a === addDays(td, 1) ? 'Tomorrow' : a === addDays(td, -1) ? 'Yesterday' : DOW[p.getDay()];
+      return {
+        title: name, sub: DOW[p.getDay()] + ' ' + p.getDate() + ' ' + MON[p.getMonth()] + yr(p.getFullYear()),
+        goal: a === td ? "Today's goal" : a === addDays(td, 1) ? "Tomorrow's goal" : 'Goal for ' + dayShort(a) + ' ' + MON3(p.getMonth()),
+        set: a === td ? 'Set a goal for today' : a === addDays(td, 1) ? 'Set a goal for tomorrow' : 'Set a goal for this day'
+      };
+    }
+    if (plan.view === 'week') {
+      const s = weekStart(a), e = addDays(s, 6), ts = weekStart(td);
+      const which = s === ts ? 'this week' : s === addDays(ts, 7) ? 'next week' : s === addDays(ts, -7) ? 'last week' : '';
+      return {
+        title: which ? which[0].toUpperCase() + which.slice(1) : 'Week of ' + rangeText(s, s, true), sub: rangeText(s, e),
+        goal: which === 'this week' ? "This week's goal" : which === 'next week' ? "Next week's goal" : 'Goal for ' + rangeText(s, e, true),
+        set: 'Set a goal for ' + (which && which !== 'last week' ? which : 'this week')
+      };
+    }
+    if (plan.view === 'month') {
+      const mk = a.slice(0, 7), m = p.getMonth(), y = p.getFullYear();
+      return { title: MON[m] + yr(y), sub: periodSub(mk + '-01', monthEnd(mk)), goal: MON[m] + yr(y) + ' goal', set: 'Set a goal for ' + MON[m] };
+    }
+    const y = p.getFullYear();
+    return { title: String(y), sub: periodSub(y + '-01-01', y + '-12-31'), goal: y + ' goal', set: 'Set a goal for ' + y };
+  }
+  function goalHtml(h) {
+    const key = planKey(), g = goalsMap()[key];
+    if (goalEdit === key) {
+      return `<div class="gedit"><label class="glbl" for="p-goalin">${ICON_FLAG}${esc(h.goal)}</label>
+        <input id="p-goalin" maxlength="120" value="${esc(g ? g.t : '')}" placeholder="What do you want to achieve?" enterkeyhint="done" autocomplete="off">
+        <div class="gacts"><button id="p-goalcancel">Cancel</button><button class="gsave" id="p-goalsave">Save goal</button></div></div>`;
+    }
+    if (!g || !g.t) return `<button class="gset" id="p-goalset">${ICON_FLAG}${esc(h.set)}</button>`;
+    return `<div class="gcard${g.done ? ' done' : ''}"><div><div class="glbl">${ICON_FLAG}${esc(h.goal)}</div><button class="gtext" id="p-goaltext" aria-label="Change goal: ${esc(g.t)}">${esc(g.t)}</button></div>
+      <button class="gchk" id="p-goaldone" role="checkbox" aria-checked="${!!g.done}" aria-label="Goal reached"><span>${g.done ? ICON_CHECK : ''}</span></button></div>`;
+  }
+  function daySection(k, label) {
+    const td = today(), list = tasksOn(k);
+    if (!list.length) return `<h2 class="free">${esc(label)} · <i>Nothing planned</i></h2>`;
+    const nx = k === td ? nextTask(list, k) : null;
+    return `<section class="sec"><h2${k === td ? ' class="now"' : ''}>${esc(label)}</h2><div class="box">${rowsHtml(list, k, nx && nx.id)}</div></section>`;
+  }
+  function planDayHtml() {
+    const k = plan.at, td = today(), p = parse(k), list = tasksOn(k);
+    const open = list.filter((t) => !isDone(t, k)).length;
+    const name = k === td ? 'Today' : DOW[p.getDay()] + ' ' + p.getDate() + ' ' + MON3(p.getMonth());
+    if (!list.length) return `<section class="sec"><h2${k === td ? ' class="now"' : ''}>${esc(name)}</h2><div class="empty">Nothing planned for this day.</div></section>`;
+    return daySection(k, name + ' · ' + (open ? open + ' left' : 'all done'));
+  }
+  function planWeekHtml() {
+    const td = today(), s = weekStart(plan.at), e = addDays(s, 6);
+    let h = '';
+    for (let k = s <= td && td <= e ? td : s; k <= e; k = addDays(k, 1)) {
+      const p = parse(k);
+      h += daySection(k, (k === td ? 'Today · ' + DOW[p.getDay()].slice(0, 3) : DOW[p.getDay()]) + ' ' + p.getDate() + ' ' + MON3(p.getMonth()));
+    }
+    return h;
+  }
+  function prowHtml(r) {
+    const td = today(), { k, t, n } = r;
+    const done = n === 1 && isDone(t, k);
+    const when = n > 1 ? n + ' days' : k === td ? 'Today' : dayShort(k);
+    return `<button class="prow${done ? ' done' : ''}" data-edit="${esc(t.id)}" data-day="${k}" aria-label="Open ${esc(t.title)}, ${esc(when)}"><span class="pd${n === 1 && k === td ? ' now' : ''}">${esc(when)}</span><span class="pt">${t.star ? ICON_STAR : ''}${esc(stripLinks(t.title) || t.title)}</span><span class="pm">${t.time ? esc(fmt12full(t.time)) : ''}</span></button>`;
+  }
+  function planMonthHtml() {
+    const td = today(), mk = plan.at.slice(0, 7), first = mk + '-01', last = monthEnd(mk);
+    const weeks = [];
+    for (let s = weekStart(first); s <= last; s = addDays(s, 7)) weeks.push({ s: s < first ? first : s, e: addDays(s, 6) > last ? last : addDays(s, 6) });
+    let h = '';
+    weeks.forEach((w, i) => {
+      if (w.e < td && mk === td.slice(0, 7)) return; // weeks already over this month
+      const now = w.s <= td && td <= w.e;
+      const name = now ? 'This week' : i === weeks.length - 1 ? 'Last week' : WEEKN[i] + ' week';
+      const from = now ? td : w.s;
+      const range = rangeText(from, w.e, true);
+      const occ = occList(from, w.e);
+      if (!occ.length) { h += `<h2 class="free">${name} · <i>${esc(range)} · Nothing planned</i></h2>`; return; }
+      // a repeating reminder shows once a week, with how many days it's on
+      const rows = [], seen = {};
+      occ.forEach(({ k, t }) => {
+        if (t.repeat && seen[t.id]) { seen[t.id].n++; return; }
+        const r = { k, t, n: 1 }; rows.push(r); if (t.repeat) seen[t.id] = r;
+      });
+      h += `<section class="sec"><h2${now ? ' class="now"' : ''}>${name} · <i>${esc(range)}</i></h2><div class="box">${rows.map(prowHtml).join('')}</div></section>`;
+    });
+    return h || '<div class="empty">Nothing planned for the rest of this month.</div>';
+  }
+  function planYearHtml() {
+    const td = today(), y = Number(plan.at.slice(0, 4)), nowM = td.slice(0, 7);
+    let tiles = '';
+    for (let m = 0; m < 12; m++) {
+      const mk = y + '-' + pad(m + 1), first = mk + '-01', last = monthEnd(mk);
+      const past = last < td;
+      const open = past ? [] : occList(first < td ? td : first, last).filter(({ k, t }) => !isDone(t, k));
+      const ids = new Set(open.map((o) => o.t.id)), n = ids.size;
+      const sub = past ? 'Past' : n ? nRem(n) : 'Nothing yet';
+      const firstOne = n ? (open.find((o) => !o.t.repeat) || open[0]).t : null;
+      const cls = ['ytile', past || !n ? 'none' : '', mk === nowM ? 'now' : ''].filter(Boolean).join(' ');
+      tiles += `<button class="${cls}" data-pmonth="${mk}" aria-label="${MON[m]} ${y}: ${sub}"><b>${MON3(m)}</b><span>${sub}</span>${firstOne ? `<small>${esc(stripLinks(firstOne.title) || firstOne.title)}</small>` : ''}</button>`;
+    }
+    return `<section class="sec"><h2>Tap a month to see it</h2><div class="ygrid">${tiles}</div></section>`;
+  }
+  function renderPlan() {
+    const typing = goalEdit && $('#p-goalin') ? $('#p-goalin').value : null;
+    const h = planHead();
+    $$('[data-pv]').forEach((b) => { const on = b.dataset.pv === plan.view; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+    $('#p-title').textContent = h.title;
+    $('#p-sub').textContent = h.sub;
+    $('#p-prev').setAttribute('aria-label', 'Previous ' + plan.view);
+    $('#p-next').setAttribute('aria-label', 'Next ' + plan.view);
+    $('#p-goal').innerHTML = goalHtml(h);
+    $('#p-body').innerHTML = plan.view === 'day' ? planDayHtml() : plan.view === 'week' ? planWeekHtml() : plan.view === 'month' ? planMonthHtml() : planYearHtml();
+    if (typing !== null && $('#p-goalin')) { $('#p-goalin').value = typing; $('#p-goalin').focus(); }
+  }
+  function scrollPlanTop() { const sc = $('#s-plan .scroll'); if (sc) sc.scrollTop = 0; }
+  function openPlan(from, at) {
+    plan = { view: 'week', at: at || today() };
+    goalEdit = null;
+    $('#p-backlbl').textContent = from === 'calendar' ? 'Calendar' : 'Today';
+    show('plan');
+    scrollPlanTop();
+  }
+  /** Is day k inside the period the plan is showing? */
+  function planHas(k) {
+    const a = plan.at;
+    if (plan.view === 'day') return a === k;
+    if (plan.view === 'week') return weekStart(a) === weekStart(k);
+    if (plan.view === 'month') return a.slice(0, 7) === k.slice(0, 7);
+    return a.slice(0, 4) === k.slice(0, 4);
+  }
+  function planView(v) {
+    if (plan.view === v) return;
+    const td = today();
+    if (planHas(td)) plan.at = td;
+    plan.view = v;
+    goalEdit = null;
+    renderPlan();
+  }
+  function planShift(n) {
+    const p = parse(plan.at), td = today();
+    if (plan.view === 'day') plan.at = addDays(plan.at, n);
+    else if (plan.view === 'week') plan.at = addDays(weekStart(plan.at), 7 * n);
+    else if (plan.view === 'month') plan.at = ymd(new Date(p.getFullYear(), p.getMonth() + n, 1));
+    else plan.at = (p.getFullYear() + n) + '-01-01';
+    if (planHas(td)) plan.at = td;
+    goalEdit = null;
+    renderPlan();
+    scrollPlanTop();
+  }
+  function startGoalEdit() {
+    goalEdit = planKey();
+    renderPlan();
+    const inp = $('#p-goalin');
+    if (inp) { inp.focus(); try { inp.setSelectionRange(inp.value.length, inp.value.length); } catch (e) { } }
+  }
+  /** Old day and week goals are let go after a year so the list stays small. */
+  function pruneGoals(G) {
+    const cut = addDays(today(), -400);
+    Object.keys(G).forEach((k) => { if (/^[dw]:/.test(k) && k.slice(2) < cut) delete G[k]; });
+  }
+  function saveGoal() {
+    const inp = $('#p-goalin');
+    if (!inp || !goalEdit) return;
+    const key = goalEdit, v = inp.value.replace(/\s+/g, ' ').trim().slice(0, 120);
+    const G = Object.assign({}, goalsMap()), old = G[key];
+    if (v) G[key] = { t: v, done: !!(old && old.t === v && old.done) }; else delete G[key];
+    pruneGoals(G);
+    S.settings.goals = G;
+    goalEdit = null;
+    save(); renderPlan();
+    toast(v ? 'Goal saved' : (old ? 'Goal removed' : ''));
+  }
+  function toggleGoal() {
+    const key = planKey(), G = Object.assign({}, goalsMap()), g = G[key];
+    if (!g) return;
+    G[key] = { t: g.t, done: !g.done };
+    S.settings.goals = G;
+    save(); renderPlan();
+    if (!g.done) toast('Goal reached. Well done!');
+  }
+
+  // ---------- settings search ----------
+  // Extra words for each section, so a search like "dark" or "ringtone" finds the right place.
+  const SET_WORDS = {
+    'Sync': 'account sign in email computer phone', 'Install': 'install app computer window',
+    'Ringing setup': 'permissions notifications battery microphone test ring', 'Daily briefs': 'morning evening check in check out time call brief',
+    "What's in my brief": 'brief tasks checklist overdue tomorrow week finished', 'Alarms': 'reminder warning silent alarm volume default',
+    'Sounds': 'ringtone chime tone music sound play', 'History': 'trash bin deleted restore recycle', 'Personalise': 'greeting tone name personalize style talk',
+    'Voice': 'speak speech elevenlabs read aloud voice', 'Appearance': 'dark light mode theme colour color night', 'Assistant': 'claude api key ai lock screen voice replies name talk'
+  };
+  function filterSettings() {
+    const inp = $('#set-q'), body = $('#set-body');
+    if (!inp || !body) return;
+    const raw = inp.value.trim(), words = raw.toLowerCase().split(/\s+/).filter(Boolean);
+    $('#set-qx').classList.toggle('hide', !raw);
+    let any = false;
+    $$('#set-body > .sec').forEach((sec) => {
+      const h2 = sec.querySelector('h2'), title = h2 ? h2.textContent.trim() : '';
+      const extra = (title + ' ' + (SET_WORDS[title] || '')).toLowerCase();
+      let shown = 0;
+      sec.querySelectorAll('.box').forEach((box) => {
+        const items = box.classList.contains('keybox') || box.classList.contains('btnrow') ? [box] : Array.from(box.children);
+        let inBox = 0;
+        items.forEach((it) => {
+          const ok = !words.length || words.every((w) => (it.textContent + ' ' + extra).toLowerCase().includes(w));
+          if (it !== box) it.classList.toggle('sfx', !ok);
+          if (ok) inBox++;
+        });
+        box.classList.toggle('sfx', !inBox);
+        shown += inBox;
+      });
+      sec.querySelectorAll('.note').forEach((n) => n.classList.toggle('sfx', !!words.length));
+      sec.classList.toggle('sfx', !shown);
+      if (shown) any = true;
+    });
+    $$('#set-body > .note').forEach((n) => n.classList.toggle('sfx', !!words.length));
+    let none = $('#set-none');
+    if (words.length && !any) {
+      if (!none) { none = document.createElement('div'); none.id = 'set-none'; none.className = 'setnone'; body.appendChild(none); }
+      none.innerHTML = `<b>No settings match “${esc(raw)}”</b>Try a word like alarm, voice or brief.`;
+    } else if (none) none.remove();
+  }
+
   // ---------- settings ----------
 
   const CHIMES = [['chime_soft_glass', 'Soft Glass · calm'], ['chime_velvet', 'Velvet · calm'], ['chime_singing_bowl', 'Singing Bowl · calm'], ['chime_morning_dew', 'Morning Dew · bright'], ['chime_bright_steps', 'Bright Steps · energetic'], ['chime_sparkle', 'Sparkle · energetic'], ['default', 'Phone alarm sound']];
@@ -847,6 +1112,7 @@
       </div></section>
       ${permMissing ? '' : permHtml}
       <p class="note" style="text-align:center">Easy AI keeps your tasks on this phone. Only what you say to the assistant is sent to Claude.</p>`;
+    filterSettings();
   }
 
   // ---------- sync ----------
@@ -1039,24 +1305,12 @@
   }
   // ---------- swipe left/right: anywhere in the reminders area changes day, on the month grid changes month ----------
   let swipeState = null, suppressClick = false;
-  function swipeZone(target, x) {
-    if (!target || !target.closest || target.closest('input,select,textarea,.wheel,#quick,#sheet,#movesheet,#rowmenu,#s-list')) return null;
-    let month = target.closest('#c-grid,#c-year,.calhead');
-    let list = month ? null : target.closest('#s-today .plan,#s-today .top,#c-plan');
-    // empty space counts too: on Today it swipes the day; on Calendar, the column under the month swipes the month
-    if (!month && !list && x != null) {
-      if (target.closest('#s-today')) list = $('#s-today .plan');
-      else if (target.closest('#s-calendar')) {
-        const g = (calYear ? $('#c-year') : $('#c-grid')).getBoundingClientRect(), p = $('#c-plan').getBoundingClientRect();
-        if (x <= g.right + 8 && (p.left >= g.right || p.top < g.top)) month = true; else list = $('#c-plan');
-      }
-    }
-    const zone = month ? (calYear ? $('#c-year') : $('#c-grid')) : list;
-    return zone ? { zone, month: !!month } : null;
-  }
   document.addEventListener('pointerdown', (e) => {
-    const z = swipeZone(e.target, e.clientX);
-    swipeState = z ? { list: z.zone, month: z.month, x: e.clientX, y: e.clientY, dx: 0, active: false, id: e.pointerId } : null;
+    if (e.target.closest('input,select,textarea,.wheel,#quick,#sheet,#movesheet,#rowmenu,#s-list')) { swipeState = null; return; }
+    const month = e.target.closest('#c-grid,#c-year,.calhead');
+    const list = month ? null : e.target.closest('#s-today .plan,#s-today .top,#c-plan');
+    const zone = month ? (calYear ? $('#c-year') : $('#c-grid')) : list;
+    swipeState = zone ? { list: zone, month: !!month, x: e.clientX, y: e.clientY, dx: 0, active: false, id: e.pointerId } : null;
   }, true);
   document.addEventListener('pointermove', (e) => {
     const st = swipeState;
@@ -1067,7 +1321,7 @@
       else { if (Math.abs(dx) > 10 || Math.abs(dy) > 10) clearTimeout(pressTimer); if (Math.abs(dy) > 14) swipeState = null; return; }
     }
     st.dx = dx;
-    st.list.style.transform = `translateX(${Math.max(-70, Math.min(70, dx * 0.6))}px)`;
+    st.list.style.transform = `translateX(${dx * 0.6}px)`;
     st.list.style.opacity = String(Math.max(0.35, 1 - Math.abs(dx) / 500));
   }, true);
   function endSwipe() {
@@ -1076,11 +1330,8 @@
     if (!st || !st.active) return;
     suppressClick = true;
     setTimeout(() => { suppressClick = false; }, 350);
-    finishSwipe(st);
-  }
-  function finishSwipe(st) {
-    const go =Math.abs(st.dx) > 60 ? (st.dx < 0 ? 1 : -1) : 0;
-    st.list.style.transition = 'transform .08s ease, opacity .08s ease';
+    const go = Math.abs(st.dx) > 60 ? (st.dx < 0 ? 1 : -1) : 0;
+    st.list.style.transition = 'transform .16s ease, opacity .16s ease';
     if (!go) { st.list.style.transform = ''; st.list.style.opacity = ''; return; }
     st.list.style.transform = `translateX(${go > 0 ? -60 : 60}px)`;
     st.list.style.opacity = '0';
@@ -1094,11 +1345,11 @@
         el.style.transform = `translateX(${go > 0 ? 60 : -60}px)`;
         el.style.opacity = '0';
         requestAnimationFrame(() => requestAnimationFrame(() => {
-          el.style.transition = 'transform .12s ease, opacity .12s ease';
+          el.style.transition = 'transform .18s ease, opacity .18s ease';
           el.style.transform = '';
           el.style.opacity = '';
         }));
-      }, 70);
+      }, 150);
       return;
     }
     setTimeout(() => {
@@ -1114,42 +1365,14 @@
       list.style.transform = `translateX(${go > 0 ? 60 : -60}px)`;
       list.style.opacity = '0';
       requestAnimationFrame(() => requestAnimationFrame(() => {
-        list.style.transition = 'transform .12s ease, opacity .12s ease';
+        list.style.transition = 'transform .18s ease, opacity .18s ease';
         list.style.transform = '';
         list.style.opacity = '';
       }));
-    }, 70);
+    }, 150);
   }
   document.addEventListener('pointerup', endSwipe, true);
   document.addEventListener('pointercancel', endSwipe, true);
-
-  // two-finger trackpad swipe (and shift + mouse wheel): the browser sends these as sideways scrolling
-  let wheelSt = null, wheelIdle = null, wheelLocked = false, lockedAt = 0, lastMag = 0, lastSign = 0;
-  document.addEventListener('wheel', (e) => {
-    if (e.ctrlKey) return; // pinch to zoom
-    const horiz = Math.abs(e.deltaX) > Math.abs(e.deltaY);
-    const mag = Math.abs(e.deltaX), sign = Math.sign(e.deltaX);
-    // after a swipe the trackpad keeps gliding with shrinking steps; a new swipe shows up as
-    // bigger steps again or the other direction, so it is never swallowed
-    if (wheelLocked && horiz && ((mag > 6 && mag > lastMag * 1.6) || (sign && lastSign && sign !== lastSign && mag > 3))) wheelLocked = false;
-    if (horiz) { lastMag = mag; lastSign = sign || lastSign; }
-    if (!wheelSt && !wheelLocked) {
-      if (!horiz) return; // ordinary up/down scrolling
-      const z = swipeZone(e.target, e.clientX);
-      if (!z) return;
-      wheelSt = { list: z.zone, month: z.month, dx: 0, active: true };
-      z.zone.style.transition = 'none';
-    }
-    if (horiz) e.preventDefault(); // also stops the browser's own back/forward swipe
-    clearTimeout(wheelIdle);
-    // the gesture ends after a short pause; a swipe that went far enough has already moved
-    wheelIdle = setTimeout(() => { const st = wheelSt; wheelSt = null; wheelLocked = false; lastMag = 0; if (st) finishSwipe(st); }, 160);
-    if (wheelLocked || !wheelSt) return; // ignore the trackpad's glide after a swipe has moved
-    wheelSt.dx -= e.deltaX * (e.deltaMode === 1 ? 16 : 1);
-    wheelSt.list.style.transform = `translateX(${Math.max(-70, Math.min(70, wheelSt.dx * 0.6))}px)`;
-    wheelSt.list.style.opacity = String(Math.max(0.35, 1 - Math.abs(wheelSt.dx) / 500));
-    if (Math.abs(wheelSt.dx) > 60) { const st = wheelSt; wheelSt = null; wheelLocked = true; lockedAt = Date.now(); finishSwipe(st); }
-  }, { passive: false, capture: true });
   document.addEventListener('click', (e) => { if (suppressClick) { e.stopPropagation(); e.preventDefault(); } }, true);
 
   // ---------- long-press a reminder: star it as a priority ----------
@@ -1274,13 +1497,8 @@
   function openMove(t, from) {
     moving = { id: t.id, from };
     $('#m-title').textContent = 'Move “' + t.title + '” to…';
-    const td = today();
-    const opts = [
-      ['Tomorrow', addDays(td, 1) > from ? addDays(td, 1) : addDays(from, 1)],
-      ['In 2 days', addDays(td, 2) > from ? addDays(td, 2) : addDays(from, 2)],
-      ['Next Monday', nextWeekday(td > from ? td : from, 1)],
-      ['Next week', addDays(td > from ? td : from, 7)]
-    ];
+    const back = addDays(from, -1);
+    const opts = [[from === today() ? 'Back to yesterday' : 'Back one day', back]];
     $('#m-opts').innerHTML = opts.map(([l, d]) => `<button data-moveto="${d}"><b>${esc(l)}</b><span>${esc(friendlyDay(d))}</span></button>`).join('');
     $('#m-date').value = addDays(from, 1);
     $('#toast').classList.remove('on');
@@ -1388,7 +1606,8 @@
     }).join('') : '';
     $('#l-hint').classList.toggle('hide', !c.total);
     renderLinks();
-    $('#l-delete').textContent = t.repeat ? 'Delete…' : 'Delete this reminder';
+    $('#l-delete').innerHTML = ICON_TRASH + 'Delete';
+    $('#l-delete').setAttribute('aria-label', t.repeat ? 'Delete, choose this day or every repeat' : 'Delete this reminder');
   }
   function openAddStep() {
     $('#l-addrow').classList.remove('hide');
@@ -1554,6 +1773,7 @@
     if (cur === 'calendar') renderCalendar();
     if (cur === 'list') renderList();
     if (cur === 'history') renderHistory();
+    if (cur === 'plan' || (cur === 'list' && base === 'plan')) renderPlan();
   }
 
   // ---------- speech ----------
@@ -2420,6 +2640,8 @@ ${planForAI()}`;
       return;
     }
     if (ds.hf) { hFilter = ds.hf; renderHistory(); return; }
+    if (ds.pv) { planView(ds.pv); return; }
+    if (ds.pmonth) { plan.view = 'month'; plan.at = ds.pmonth === today().slice(0, 7) ? today() : ds.pmonth + '-01'; goalEdit = null; renderPlan(); scrollPlanTop(); return; }
     if (ds.time) { const t = findTask(ds.time); if (t) openQuick(ds.day, t, true); return; }
     if (ds.add) { openQuick(ds.add === 'selected' ? selDay : today()); return; }
     if (ds.pick) { selDay = ds.pick; const p = parse(selDay); if (p.getMonth() !== viewMonth.getMonth()) viewMonth = new Date(p.getFullYear(), p.getMonth(), 1); renderCalendar(); return; }
@@ -2524,6 +2746,16 @@ ${planForAI()}`;
         break;
       }
       case 'st-history': show('history'); break;
+      case 't-planlink': openPlan('today', today()); break;
+      case 'c-planlink': openPlan('calendar', selDay); break;
+      case 'p-back': goBack(); break;
+      case 'p-prev': planShift(-1); break;
+      case 'p-next': planShift(1); break;
+      case 'p-goalset': case 'p-goaltext': startGoalEdit(); break;
+      case 'p-goalcancel': goalEdit = null; renderPlan(); break;
+      case 'p-goalsave': saveGoal(); break;
+      case 'p-goaldone': toggleGoal(); break;
+      case 'set-qx': $('#set-q').value = ''; filterSettings(); $('#set-q').focus(); break;
       case 'h-empty':
         if (emptyArmed > Date.now()) { S.trash = []; emptyArmed = 0; save(); renderHistory(); toast('History emptied'); }
         else { emptyArmed = Date.now() + 4000; renderHistory(); setTimeout(() => { if (cur === 'history') renderHistory(); }, 4100); }
@@ -2549,6 +2781,13 @@ ${planForAI()}`;
   $('#quick').addEventListener('click', (e) => { if (e.target.id === 'quick') closeQuick(); });
   $('#rowmenu').addEventListener('click', (e) => { if (e.target.id === 'rowmenu') closeRowMenu(); });
   $('#q-what').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); saveQuick(); } });
+  $('#set-q').addEventListener('input', filterSettings);
+  $('#set-q').addEventListener('keydown', (e) => { if (e.key === 'Escape' && e.target.value) { e.stopPropagation(); e.target.value = ''; filterSettings(); } if (e.key === 'Enter') e.target.blur(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.target.id !== 'p-goalin') return;
+    if (e.key === 'Enter') { e.preventDefault(); saveGoal(); }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); goalEdit = null; renderPlan(); }
+  });
   $('#l-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addStepFromInput(true); } if (e.key === 'Escape') { $('#l-input').value = ''; $('#l-input').blur(); } });
   $('#l-input').addEventListener('blur', () => { setTimeout(() => { if (document.activeElement !== $('#l-input') && !$('#l-addrow').classList.contains('hide')) addStepFromInput(false); }, 120); });
   $('#l-addsave').addEventListener('pointerdown', (e) => e.preventDefault());
@@ -2617,6 +2856,7 @@ ${planForAI()}`;
       else if (cur === 'settings') renderSettings();
       else if (cur === 'list') { if (listOpen && findTask(listOpen.id)) renderList(); else goBack(); }
       else if (cur === 'history') renderHistory();
+      else if (cur === 'plan') renderPlan();
     },
     onPermissions() { if (cur === 'settings') renderSettings(); if (cur === 'today') renderSetupCard(); },
     onVoices() { if (cur === 'settings' && $('#voicebox')) $('#voicebox').innerHTML = voiceHtml(); },
@@ -2627,13 +2867,14 @@ ${planForAI()}`;
     applyRemote(tasks, settings, u) {
       if (tasks) S.tasks = tasks.filter((t) => t && t.id && validDate(t.date));
       if (settings) {
-        ['name', 'morning', 'evening', 'morningOn', 'eveningOn', 'defaultRemind', 'voiceReplies', 'greetMorning', 'greetEvening', 'tone', 'brief', 'chime', 'ringtone']
-          .forEach((k) => { if (settings[k] !== undefined) S.settings[k] = k === 'brief' ? Object.assign({}, DEF.brief, settings[k]) : settings[k]; });
+        ['name', 'morning', 'evening', 'morningOn', 'eveningOn', 'defaultRemind', 'voiceReplies', 'greetMorning', 'greetEvening', 'tone', 'brief', 'chime', 'ringtone', 'goals']
+          .forEach((k) => { if (settings[k] !== undefined) S.settings[k] = k === 'brief' ? Object.assign({}, DEF.brief, settings[k]) : k === 'goals' ? Object.assign({}, settings[k]) : settings[k]; });
         S.settings._u = u || Date.now();
       }
       save();
       renderAll();
       if (cur === 'settings' && settings) renderSettings();
+      if (cur === 'plan' && settings) renderPlan();
     },
     onTalkLaunch() { startLaunch('talk'); },
     onLaunch(mode) { startLaunch(mode); },
@@ -2698,6 +2939,7 @@ ${planForAI()}`;
       if (e.key === ' ') { e.preventDefault(); if (cur !== 'talk') openTalk(); setTimeout(() => { if (cur === 'talk' && !listenHandler) talkListen(); }, 120); }
       // Arrow left/right: change day (like swiping)
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        if (cur === 'plan') { e.preventDefault(); planShift(e.key === 'ArrowRight' ? 1 : -1); return; }
         if (cur !== 'today' && cur !== 'calendar') return;
         e.preventDefault();
         const go = e.key === 'ArrowRight' ? 1 : -1;
