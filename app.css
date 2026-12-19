@@ -642,3 +642,27 @@ html.dark .setsearch{background:#1b1c23;box-shadow:none}
 .sfx{display:none!important}
 .prow .star{display:inline-block;vertical-align:-2px;margin-right:5px;fill:#e0a526}
 html #s-list .lfoot #l-delete,html.web #s-list .lfoot #l-delete{display:inline-flex}
+/* Ringing reminder: Move to another time sits under Mark done */
+.r-move{min-height:56px;border-radius:28px;background:var(--blue);color:#fff;font-weight:800;font-size:17px;display:flex;align-items:center;justify-content:center;gap:8px}
+/* Reminder popup footer: Checklist, Title, Share, Delete */
+.lfoot{flex-wrap:wrap;row-gap:0}
+.lfoot .addtitle{gap:8px}
+.lfoot .lshare{width:44px;height:44px;margin-left:auto;color:var(--mute)}
+.lfoot .lshare+.ldel{margin-left:0}
+/* Checklist titles group the steps under them */
+.step.head{border-bottom:0;margin-top:10px}
+.step.head:first-child{margin-top:0}
+.step.head .sbtn{grid-template-columns:minmax(0,1fr) auto;gap:8px;min-height:40px}
+.step.head .stx{font-size:13px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--blue)}
+.step.head .hcount{font-size:12px;font-weight:700;color:var(--mute);letter-spacing:0;text-transform:none}
+.step.head .stx-edit{text-transform:uppercase;font-size:13px;letter-spacing:.06em}
+.stepadd.titlemode .sbox{display:none}
+.stepadd.titlemode{grid-template-columns:minmax(0,1fr) 44px;padding-left:14px}
+.stepadd.titlemode input{text-transform:uppercase;letter-spacing:.06em;font-size:13px;font-weight:800;color:var(--blue)}
+.stepadd.titlemode input::placeholder{text-transform:none;letter-spacing:0;font-size:15px;font-weight:700}
+/* Link previews in the new-reminder card, as you type */
+.qlinks{display:flex;flex-direction:column;gap:8px;margin:8px 0 4px}
+.qlinks .lcard{padding:8px}
+.qlinks .lthumb{width:52px;height:52px}
+/* Move sheet when moving a ringing reminder: day and time only */
+#sheet.movemode .what,#sheet.movemode .chips2,#sheet.movemode #e-delete,#sheet.movemode #e-notime{display:none!important}

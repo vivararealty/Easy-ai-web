@@ -104,7 +104,8 @@
   // One-off reminders keep a done flag on each step. Repeating ones keep the ticked step ids per day.
   const stepsOf = (t) => (t && Array.isArray(t.steps) ? t.steps : []);
   function stepDone(t, s, day) { return t.repeat ? ((t.stepDays || {})[day] || []).includes(s.id) : !!s.done; }
-  function stepCount(t, day) { const st = stepsOf(t); return { total: st.length, done: st.filter((s) => stepDone(t, s, day)).length }; }
+  // a step with head: true is a title that groups the steps under it; titles are never ticked or counted
+  function stepCount(t, day) { const st = stepsOf(t).filter((s) => !s.head); return { total: st.length, done: st.filter((s) => stepDone(t, s, day)).length }; }
   /** When every step is ticked the reminder is done; unticking one makes it not done again. */
   function syncDoneFromSteps(t, day) { const c = stepCount(t, day); if (c.total) setDone(t, day, c.done === c.total); }
   function setStepDone(t, sid, day, done) {
@@ -121,11 +122,13 @@
     }
     syncDoneFromSteps(t, day);
   }
-  function addSteps(t, texts, day) {
+  function addSteps(t, texts, day, asTitle) {
     const list = stepsOf(t).slice();
     (texts || []).forEach((x) => {
-      const v = String(x == null ? '' : x).replace(/\s+/g, ' ').trim().slice(0, 140);
-      if (v && list.length < 60) list.push({ id: 's' + uid().slice(1), text: v, done: false });
+      let v = String(x == null ? '' : x).replace(/\s+/g, ' ').trim().slice(0, 140);
+      const head = !!asTitle || /^#\s*/.test(v);
+      v = v.replace(/^#\s*/, '').trim();
+      if (v && list.length < 80) list.push(head ? { id: 's' + uid().slice(1), text: v, head: true } : { id: 's' + uid().slice(1), text: v, done: false });
     });
     t.steps = list;
     if (day) syncDoneFromSteps(t, day);
@@ -327,103 +330,81 @@
     return out + '.';
   }
   const doneList = (tl) => listJoin(tl.slice(0, 6).map(item).concat(tl.length > 6 ? [`${tl.length - 6} more`] : []));
+  // Briefs are short and plain: no greetings, just what's on. Times are said without am or pm,
+  // because the part of the day already says it: "3 in the morning: Jane at 8, Kim at 10 and Koi at 12."
+  const sayTime = (t) => { const [h, m] = t.split(':').map(Number); return (h % 12 || 12) + (m ? ':' + pad(m) : ''); };
+  const partOf = (t) => !t.time ? 'any' : t.time <= '12:00' ? 'morning' : t.time < '17:00' ? 'afternoon' : 'evening';
+  const sayItem = (t) => short(t.title) + (t.time ? ' at ' + sayTime(t.time) : '');
+  function grouped(tl, lead) {
+    const out = [];
+    [['morning', 'in the morning'], ['afternoon', 'in the afternoon'], ['evening', 'in the evening'], ['any', 'any time']].forEach(([k, words]) => {
+      const g = tl.filter((t) => partOf(t) === k);
+      if (!g.length) return;
+      out.push(`${g.length} ${words}: ${listJoin(g.slice(0, 5).map(sayItem).concat(g.length > 5 ? [`${g.length - 5} more`] : []))}.`);
+    });
+    if (out.length && lead) out[0] = lead + ' ' + out[0];
+    return out.join(' ');
+  }
+  const names = (tl, max) => listJoin(tl.slice(0, max || 4).map((t) => short(t.title)).concat(tl.length > (max || 4) ? [`${tl.length - (max || 4)} more`] : []));
   function buildBrief(kind, opt) {
     opt = opt || {};
     const B = S.settings.brief, d = today(), tmr = addDays(d, 1);
     const k = kind === 'manual' ? partOfDay() : kind;
-    const T = TONES[tone()], plain = tone() === 'direct' || tone() === 'professional';
-    const name = (S.settings.name || '').trim();
-    const custom = ((k === 'evening' ? S.settings.greetEvening : S.settings.greetMorning) || '').trim();
-    const who = custom ? custom.replace(/\{name\}/gi, name).replace(/\s+,/g, ',').replace(/[,!.\s]+$/, '') : name;
-    const screenOpen = (x) => who ? `${who}, ${x}` : x.charAt(0).toUpperCase() + x.slice(1);
-    // a different turn of phrase from day to day
-    let seed = 7; for (const c of d + k) seed = (seed * 31 + c.charCodeAt(0)) | 0;
-    let pi = 0; const pick = (arr) => arr[Math.abs(seed + (pi++) * 17) % arr.length];
-    const hey = opt.rest ? '' : custom ? who + '.' : tone() === 'direct' ? (name ? name + '.' : '') : tone() === 'professional' ? `Good ${k}${name ? ', ' + name : ''}.` : `Hey${name ? ' ' + name : ''},`;
-    const say = (x) => hey ? `${hey} ${hey.endsWith(',') ? x : x.charAt(0).toUpperCase() + x.slice(1)}` : x.charAt(0).toUpperCase() + x.slice(1);
+    const label = k === 'morning' ? 'Morning check-in' : k === 'evening' ? 'Evening check-out' : 'Afternoon brief';
     const all = tasksOn(d), stars = all.filter((t) => t.star);
     const list = opt.rest ? all.filter((t) => !t.star) : all, left = list.filter((t) => !isDone(t, d)), done = list.filter((t) => isDone(t, d));
     const body = [], sections = [];
     let todaySec = false;
     const addSec = (title, tl, noTime, day) => sections.push({ title, items: tl.slice(0, 8).map((t) => ({ time: t.time && !noTime ? fmt12(t.time) : '', label: short(t.title), done: !!day && isDone(t, day) })), more: Math.max(0, tl.length - 8) });
     const addLine = (text) => sections.push({ text });
-    const gm = !custom && !plain && k === 'morning' && !opt.rest ? 'good morning. ' : '';
-    const sayGm = (x) => say(gm ? gm + x.charAt(0).toUpperCase() + x.slice(1) : x);
     // Priorities: starred reminders come first, and the rest only if you want it
     if (!opt.rest && stars.length) {
       const sl = stars.filter((t) => !isDone(t, d)), sd = stars.filter((t) => isDone(t, d));
       const others = all.filter((t) => !t.star && !isDone(t, d)).length;
-      const pr = (n) => (n === 1 ? 'one priority' : n + ' priorities');
-      let head;
+      const head = !sl.length ? (sd.length === 1 ? 'Your priority is done.' : 'Your priorities are done.')
+        : (sl.length === 1 ? 'Priority: ' : sl.length + ' priorities: ') + listJoin(sl.map(sayItem)) + '.';
       if (k === 'evening') {
-        if (!sl.length) head = say(`${plain ? '' : pick(['nice work. ', 'great job. ', 'well done. '])}${sd.length === 1 ? 'Your priority is' : 'Your priorities are'} done: ${doneList(sd)}.`);
-        else head = say(`${sd.length ? `you finished ${doneList(sd)}. ` : ''}${sl.length === 1 ? 'Your priority' : 'Priorities'} still open: ${doneList(sl)}.`);
         const ts = tasksOn(tmr).filter((t) => t.star && !isDone(t, tmr));
-        if (ts.length) body.push(`Tomorrow's ${ts.length === 1 ? 'priority' : 'priorities'}: ${doneList(ts)}.`);
-      } else if (!sl.length) head = sayGm(`your ${pr(sd.length)} ${sd.length === 1 ? 'is' : 'are'} already done.`);
-      else if (sl.length === 1) head = sayGm(`your priority today is ${item(sl[0])}.`);
-      else head = sayGm(`you've got ${pr(sl.length)} today. ${flow(sl, 'First up')}`);
-      addSec('Priorities', stars, false, d);
-      const q = (others ? `You've got ${others === 1 ? 'one more thing' : others + ' more things'}${k === 'evening' ? ' still open' : ' today'}. ` : '') + 'Want the rest?';
-      if (others) addLine(`${others} more ${k === 'evening' ? 'still open' : 'today'}`);
-      return { head, screenHead: head, body, q, sections, todaySec: true, lean: true, label: k === 'morning' ? 'Morning check-in' : k === 'evening' ? 'Evening check-out' : 'Afternoon brief' };
-    }
-    const shortList = (tl) => listJoin(tl.slice(0, 4).map((t) => short(t.title)).concat(tl.length > 4 ? [`${tl.length - 4} more`] : []));
-    let head, screenHead;
-    if (k === 'evening') {
-      if (!list.length) { head = say(pick(['today was a clear one.', 'nothing was planned for today.'])); screenHead = screenOpen('today was clear.'); }
-      else if (!done.length) { head = say(`looks like nothing got ticked off today. ${doneList(left)} ${isAre(left.length)} still open.`); screenHead = screenOpen('nothing got ticked off today.'); }
-      else if (!left.length) {
-        const react = plain ? 'everything for today is done.' : pick(['nice work, you got everything done today.', 'great day, you cleared the whole list.', 'well done, everything got done today.']);
-        head = say(`${react} ${doneList(done)}${done.length > 1 ? ', all ticked off.' : ', done.'}`);
-        screenHead = screenOpen('you did everything today.');
-      } else {
-        head = say(`${plain ? '' : pick(['good day. ', 'solid day. ', 'not bad today. '])}You ${plain ? 'completed' : pick(['knocked out', 'got through', 'finished'])} ${doneList(done)}. ${left.length === 1 ? 'Just ' : ''}${doneList(left)} ${isAre(left.length)} still open.`);
-        screenHead = screenOpen('today you did some of your list.');
+        if (ts.length) body.push(`Tomorrow's ${ts.length === 1 ? 'priority' : 'priorities'}: ${listJoin(ts.map(sayItem))}.`);
       }
+      addSec('Priorities', stars, false, d);
+      const more = `${others} more ${k === 'evening' ? 'still open' : 'today'}`;
+      if (others) addLine(more);
+      return { head, screenHead: head, body, q: others ? more + '. Want them?' : '', sections, todaySec: true, lean: !!others, label };
+    }
+    let head;
+    if (k === 'evening') {
+      if (!list.length) head = 'Nothing was planned today.';
+      else if (!left.length) head = done.length === 1 ? 'All done.' : `All ${done.length} done.`;
+      else head = `${done.length ? done.length + ' done.' : 'Nothing done yet.'} Still open: ${listJoin(left.slice(0, 5).map(sayItem).concat(left.length > 5 ? [`${left.length - 5} more`] : []))}.`;
       if (done.length) { addSec('Today completed', done); todaySec = true; }
       if (left.length) { addSec('Still open', left); todaySec = true; }
-      if (B.pending) {
-        const od = overdueBefore(d);
-        if (od.length) { addSec('From earlier', od, true); body.push(`And from earlier, ${shortList(od)} ${isAre(od.length)} still waiting.`); }
-      }
     } else {
-      const g = gm;
-      const sayG = (x) => say(g ? g + x.charAt(0).toUpperCase() + x.slice(1) : x);
-      if (!list.length) { head = sayG(`your day's clear, nothing planned.`); screenHead = screenOpen('your day is clear.'); }
-      else if (!left.length) { head = sayG(`you're all done for today${plain ? '.' : ', nice.'}`); screenHead = screenOpen('everything for today is done.'); }
-      else {
-        const lefts = done.length ? ' left' : '';
-        if (!B.today) head = sayG(`you've got ${things(left.length)}${lefts} today.`);
-        else if (left.length === 1) head = sayG(`today you've just got one thing${lefts}: ${item(left[0])}.`);
-        else head = sayG(`today you've got ${things(left.length)}${lefts}. ${flow(left, done.length ? 'Next up' : 'First up')}`);
-        screenHead = screenOpen(`you have ${things(left.length)}${lefts} today.`);
-      }
+      if (!list.length) head = 'Nothing planned today.';
+      else if (!left.length) head = 'All done for today.';
+      else if (!B.today) head = `You've got ${left.length} today.`;
+      else head = grouped(left, "You've got");
       if (B.today && left.length) { addSec(done.length ? 'Still to do today' : "Today's schedule", left); todaySec = true; }
-      if (B.finished && done.length) { body.push(`You've already ${plain ? 'done' : 'knocked out'} ${doneList(done)}.`); addSec('Already done', done); todaySec = true; }
-      if (B.pending) {
-        const od = overdueBefore(d);
-        if (od.length) { addSec('From earlier', od, true); body.push(`From earlier, ${shortList(od)} ${isAre(od.length)} still waiting.`); }
-      }
+      if (B.finished && done.length) { body.push(`Done: ${names(done, 5)}.`); addSec('Already done', done); todaySec = true; }
+    }
+    if (B.pending) {
+      const od = overdueBefore(d);
+      if (od.length) { addSec('From earlier', od, true); body.push(`Overdue: ${names(od)}.`); }
     }
     if (B.steps && k !== 'evening') {
       left.filter((t) => stepCount(t, d).total).slice(0, 3).forEach((t) => {
-        const rest = stepsOf(t).filter((s) => !stepDone(t, s, d));
-        if (!rest.length) return;
-        const n = rest.length === 1 ? 'one step' : rest.length + ' steps';
-        const names = listJoin(rest.slice(0, 3).map((s) => short(s.text.replace(/[.!?]+$/, ''))).concat(rest.length > 3 ? [`${rest.length - 3} more`] : []));
-        body.push(`${short(t.title)} still has ${n} left: ${names}.`);
-        addLine(`${short(t.title)} has ${n} left: ${names}.`);
+        const c = stepCount(t, d), n = c.total - c.done;
+        if (!n) return;
+        const line = `${short(t.title)}: ${n} ${n === 1 ? 'step' : 'steps'} left.`;
+        body.push(line); addLine(line);
       });
     }
     if (B.tomorrow) {
       const tl = tasksOn(tmr).filter((t) => !isDone(t, tmr));
       if (tl.length) {
-        if (k !== 'evening') body.push(`Tomorrow you've got ${things(tl.length)}, starting with ${item(tl[0])}.`);
-        else if (tl.length === 1) body.push(`Tomorrow you've just got one thing: ${item(tl[0])}.`);
-        else body.push(`Tomorrow you've got ${things(tl.length)}. ${flow(tl, 'First up')}`);
+        body.push(k === 'evening' ? grouped(tl, 'Tomorrow,') : `Tomorrow: ${tl.length}, first ${sayItem(tl[0])}.`);
         addSec("Tomorrow's schedule", tl);
-      } else if (k === 'evening') { body.push(pick(["Tomorrow's clear so far.", 'Nothing planned for tomorrow yet.'])); addLine('Tomorrow is clear so far.'); }
+      } else if (k === 'evening') { body.push('Tomorrow is clear.'); addLine('Tomorrow is clear so far.'); }
     }
     if (B.week) {
       let best = null;
@@ -432,37 +413,27 @@
         if (n && (!best || n > best.n)) best = { day, n };
       }
       if (best) {
-        body.push(`This week, ${DOW[parse(best.day).getDay()]}'s your busiest day with ${things(best.n)}.`);
+        body.push(`Busiest day this week: ${DOW[parse(best.day).getDay()]}, ${best.n}.`);
         addLine(`This week, ${DOW[parse(best.day).getDay()]} is your busiest day with ${best.n} ${best.n === 1 ? 'task' : 'tasks'}.`);
       }
     }
-    let q = k === 'evening' ? T.evClose : T.close;
-    if (hasKey()) {
-      const ask = tone() === 'direct' ? 'Any changes?'
-        : k === 'evening' ? (left.length === 1 ? `Want me to move ${short(left[0].title)} to tomorrow?` : left.length ? 'Want me to move any of those to tomorrow?' : 'Anything you want to add?')
-        : 'Want me to change anything?';
-      q = (q ? q + ' ' : '') + ask;
-    }
-    if (opt.rest) { head = !list.length ? "That's everything for today." : "Here's the rest. " + head; screenHead = head; }
-    return { head, screenHead, body, q, sections, todaySec, label: k === 'morning' ? 'Morning check-in' : k === 'evening' ? 'Evening check-out' : 'Afternoon brief' };
+    const q = hasKey() && k === 'evening' && left.length ? (left.length === 1 ? `Move ${short(left[0].title)} to tomorrow?` : 'Move any to tomorrow?') : '';
+    if (opt.rest && !list.length) head = "That's all for today.";
+    return { head, screenHead: head, body, q, sections, todaySec, label };
   }
   function dayBrief(day, opt) {
     opt = opt || {};
-    const name = (S.settings.name || '').trim();
-    const when = day === addDays(today(), 1) ? 'tomorrow' : DOW[parse(day).getDay()];
+    const when = day === addDays(today(), 1) ? 'Tomorrow' : DOW[parse(day).getDay()];
     const all = tasksOn(day).filter((t) => !isDone(t, day)), stars = all.filter((t) => t.star);
-    const cap = (x) => x.charAt(0).toUpperCase() + x.slice(1);
-    const hey = opt.rest || !name ? '' : `Hey ${name}, `;
-    let head, q = '', list = all, title = cap(when) + "'s schedule";
+    let head, q = '', list = all, title = when + "'s schedule";
     if (!opt.rest && stars.length && stars.length < all.length) {
       list = stars; title = 'Priorities';
-      head = stars.length === 1 ? `${when}'s priority is ${item(stars[0])}.` : `${when} you've got ${stars.length} priorities. ${flow(stars, 'First up')}`;
-      q = `You've got ${all.length - stars.length === 1 ? 'one more thing' : all.length - stars.length + ' more things'}. Want the rest?`;
+      head = `${when}'s ${stars.length === 1 ? 'priority' : stars.length + ' priorities'}: ${listJoin(stars.map(sayItem))}.`;
+      q = `${all.length - stars.length} more. Want them?`;
     } else {
       if (opt.rest) list = all.filter((t) => !t.star);
-      head = !list.length ? `${when} is clear so far.` : list.length === 1 ? `${when} you've just got one thing: ${item(list[0])}.` : `${when} you've got ${things(list.length)}. ${flow(list, 'First up')}`;
+      head = !list.length ? `${when} is clear.` : grouped(list, `${when} you've got`);
     }
-    head = opt.rest ? "Here's the rest. " + cap(head) : hey ? hey + head : cap(head);
     const sections = list.length ? [{ title, items: list.slice(0, 8).map((t) => ({ time: t.time ? fmt12(t.time) : '', label: short(t.title) })), more: Math.max(0, list.length - 8) }] : [];
     return { head, screenHead: head, body: [], q, sections, todaySec: !!list.length, lean: !!q, label: 'Brief' };
   }
@@ -627,7 +598,19 @@
     const keys = Object.keys(PREV); if (keys.length > 300) keys.slice(0, keys.length - 300).forEach((k) => delete PREV[k]);
     try { localStorage.setItem('easyai-previews', JSON.stringify(PREV)); } catch (e) { }
     if (cur === 'list') renderLinks();
+    if (quick) quickLinks();
   }
+  /** The new-reminder card shows a preview for each link as soon as it is pasted or typed. */
+  function quickLinks() {
+    const box = $('#q-links');
+    if (!box) return;
+    const links = quick ? linksIn($('#q-what').value) : [];
+    const html = links.filter((u, i) => links.indexOf(u) === i).slice(0, 3).map(cardHtml).join('');
+    if (box.innerHTML !== html) box.innerHTML = html;
+    box.classList.toggle('hide', !links.length);
+  }
+  let linkTimer = null;
+  const linksSoon = (fn) => { clearTimeout(linkTimer); linkTimer = setTimeout(fn, 250); };
   function cardHtml(u) {
     const p = previewOf(u) || {};
     const img = /^https?:/i.test(p.image || '') ? `<img src="${esc(p.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ICON_LINK;
@@ -636,7 +619,9 @@
   function renderLinks() {
     const t = listOpen && findTask(listOpen.id), box = $('#l-links');
     if (!box) return;
-    const links = t ? linksOf(t) : [];
+    // while the name is being typed, the preview follows what is typed, before it is saved
+    const ti = $('#l-titleinput');
+    const links = t ? linksOf(ti ? Object.assign({}, t, { title: ti.value }) : t) : [];
     box.innerHTML = links.map(cardHtml).join('');
     box.classList.toggle('hide', !links.length);
   }
@@ -993,6 +978,88 @@
     if (!g.done) toast('Goal reached. Well done!');
   }
 
+  // ---------- sharing: a reminder or a plan goes out as plain text (WhatsApp, SMS, email…) ----------
+  const fullDay = (k) => { const p = parse(k); return DOW[p.getDay()] + ' ' + p.getDate() + ' ' + MON[p.getMonth()] + (p.getFullYear() !== new Date().getFullYear() ? ' ' + p.getFullYear() : ''); };
+  const shortDate = (k) => { const p = parse(k); return DOW[p.getDay()].slice(0, 3) + ' ' + p.getDate() + ' ' + MON3(p.getMonth()); };
+  const shareLine = (t, k, extra) => `${k && isDone(t, k) ? '✓' : '•'} ${t.time ? fmt12full(t.time) + ' ' : ''}${t.title}${t.star ? ' (priority)' : ''}${extra || ''}`;
+  function reminderShareText(t, day) {
+    const k = day || t.date;
+    const out = [t.title, fullDay(k) + (t.time ? ' at ' + fmt12full(t.time) : '') + (t.repeat ? ' · ' + repeatLabel(t).toLowerCase() : '')];
+    if (t.star) out.push('Priority');
+    const st = stepsOf(t);
+    if (st.length) {
+      out.push('');
+      st.forEach((x) => out.push(x.head ? x.text.toUpperCase() : `${stepDone(t, x, k) ? '✓' : '•'} ${x.text}`));
+    }
+    if (t.notes) out.push('', t.notes);
+    out.push('', 'Shared from Easy AI');
+    return out.join('\n');
+  }
+  function planShareText() {
+    const h = planHead(), g = goalsMap()[planKey()], td = today(), a = plan.at;
+    const out = ['My plan for ' + (plan.view === 'day' || plan.view === 'week' ? h.sub : h.title)];
+    if (g && g.t) out.push('Goal: ' + g.t + (g.done ? ' (reached)' : ''));
+    const dayBlock = (k, label) => {
+      const list = starFirst(tasksOn(k));
+      out.push('', label);
+      if (!list.length) out.push('Nothing planned');
+      list.forEach((t) => out.push(shareLine(t, k)));
+    };
+    if (plan.view === 'day') dayBlock(a, a === td ? 'Today' : fullDay(a));
+    else if (plan.view === 'week') {
+      const s = weekStart(a), e = addDays(s, 6);
+      for (let k = s <= td && td <= e ? td : s; k <= e; k = addDays(k, 1)) dayBlock(k, (k === td ? 'Today, ' : '') + fullDay(k));
+    } else if (plan.view === 'month') {
+      const mk = a.slice(0, 7), first = mk + '-01', last = monthEnd(mk);
+      const weeks = [];
+      for (let s = weekStart(first); s <= last; s = addDays(s, 7)) weeks.push({ s: s < first ? first : s, e: addDays(s, 6) > last ? last : addDays(s, 6) });
+      weeks.forEach((w, i) => {
+        if (w.e < td && mk === td.slice(0, 7)) return;
+        const now = w.s <= td && td <= w.e, from = now ? td : w.s;
+        out.push('', `${now ? 'This week' : i === weeks.length - 1 ? 'Last week' : WEEKN[i] + ' week'} (${rangeText(from, w.e, true)})`);
+        const seen = {}, rows = [];
+        occList(from, w.e).forEach(({ k, t }) => { if (t.repeat && seen[t.id]) { seen[t.id].n++; return; } const r = { k, t, n: 1 }; rows.push(r); if (t.repeat) seen[t.id] = r; });
+        if (!rows.length) out.push('Nothing planned');
+        rows.forEach((r) => out.push(`• ${r.n > 1 ? r.n + ' days' : shortDate(r.k)}${r.t.time ? ', ' + fmt12full(r.t.time) : ''}: ${r.t.title}${r.t.star ? ' (priority)' : ''}`));
+      });
+    } else {
+      const y = Number(a.slice(0, 4));
+      for (let m = 0; m < 12; m++) {
+        const mk = y + '-' + pad(m + 1), first = mk + '-01', last = monthEnd(mk);
+        if (last < td) continue;
+        const open = occList(first < td ? td : first, last).filter(({ k, t }) => !isDone(t, k));
+        const seen = new Set(), rows = [];
+        open.forEach(({ k, t }) => { if (!seen.has(t.id)) { seen.add(t.id); rows.push({ k, t }); } });
+        if (!rows.length) continue;
+        out.push('', `${MON[m]} (${nRem(rows.length)})`);
+        rows.slice(0, 6).forEach(({ k, t }) => out.push(`• ${t.title}, ${t.repeat ? repeatLabel(t).toLowerCase() : shortDate(k)}`));
+        if (rows.length > 6) out.push(`• and ${rows.length - 6} more`);
+      }
+      if (out.length < 3) out.push('', 'Nothing planned yet');
+    }
+    out.push('', 'Shared from Easy AI');
+    return out.join('\n');
+  }
+  /** Opens the phone's share sheet, or the computer's; copies the text where there is neither. */
+  function shareText(text, title) {
+    try { if (!WEB && N.share) { N.share(text, title || 'Easy AI'); return; } } catch (e) { }
+    if (navigator.share) { navigator.share({ title: title || 'Easy AI', text }).catch((er) => { if (!er || er.name !== 'AbortError') copyText(text); }); return; }
+    copyText(text);
+  }
+  function copyText(text) {
+    const ok = () => toast('Copied. Paste it in WhatsApp, a text or an email');
+    const old = () => {
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      let done = false; try { done = document.execCommand('copy'); } catch (e) { }
+      ta.remove();
+      if (done) ok(); else toast("Couldn't copy here");
+    };
+    try { if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text).then(ok, old); return; } } catch (e) { }
+    old();
+  }
+
   // ---------- settings search ----------
   // Extra words for each section, so a search like "dark" or "ringtone" finds the right place.
   const SET_WORDS = {
@@ -1225,10 +1292,12 @@
   let editing = null;
   function openEditor(t, day, mode) {
     editing = t ? { id: t.id, day } : null;
+    const mv = mode === 'move' && !!t;
     $('#sheet').classList.toggle('timeonly', mode === 'time');
-    $('#e-title').textContent = mode === 'time' ? t.title : t ? 'Edit reminder' : 'New reminder';
+    $('#sheet').classList.toggle('movemode', mv);
+    $('#e-title').textContent = mv ? 'Move “' + t.title + '” to…' : mode === 'time' ? t.title : t ? 'Edit reminder' : 'New reminder';
     $('#e-what').value = t ? t.title : '';
-    $('#e-date').value = t ? (t.repeat ? t.date : t.date) : (day || today());
+    $('#e-date').value = mv ? (day || t.date) : t ? (t.repeat ? t.date : t.date) : (day || today());
     dayText();
     $('#e-time').value = t ? (t.time || '') : '';
     $('#e-remind').value = t ? (t.remind == null ? (t.time ? '' : String(S.settings.defaultRemind)) : String(t.remind)) : String(S.settings.defaultRemind);
@@ -1240,8 +1309,33 @@
     $('#toast').classList.remove('on');
     $('#sheet').classList.add('on');
     $('#e-timebox').insertBefore($('.wheels'), $('#e-notime'));
-    setTimeOn(!(t && !t.time));
-    setWheelTime(t && t.time ? t.time : nextHour());
+    setTimeOn(mv || !(t && !t.time));
+    // moving a reminder starts an hour later than it was
+    const later = t && t.time ? pad(Math.floor(Math.min(minsOf(t.time) + 60, 23 * 60 + 45) / 60)) + ':' + pad(Math.min(minsOf(t.time) + 60, 23 * 60 + 45) % 60) : nextHour();
+    setWheelTime(mv ? later : t && t.time ? t.time : nextHour());
+  }
+  /** Saves the day and time picked for a reminder being moved (from a ringing alarm). */
+  function moveFromSheet() {
+    const t = editing && findTask(editing.id), from = (editing && editing.day) || today();
+    const to = $('#e-date').value || from, time = wheelTime();
+    closeEditor();
+    if (!t) return;
+    snapshot();
+    if (t.repeat) { const nt = moveTask(t, from, to); updateTask(nt, { time }); }
+    else { updateTask(t, { date: to, time }); t.done = false; }
+    commit('Moved to ' + (to === today() ? '' : friendlyDay(to).replace(/, \d+ \w+( \d{4})?$/, '') + ', ') + fmt12(time), true);
+  }
+  function ringMove() {
+    const r = ring;
+    if (!r) return;
+    try { N.ringAction('dismiss', JSON.stringify(r)); } catch (e) { }
+    ring = null;
+    try { N.ringClosed(); } catch (e) { }
+    load();
+    stack.length = 0;
+    show('today', false);
+    const t = findTask(r.taskId);
+    if (t) openEditor(t, r.day || today(), 'move'); else toast("That reminder isn't there any more");
   }
 
   // ---------- tiny add bar ----------
@@ -1287,8 +1381,9 @@
     $('#quick').classList.add('on');
     $('#q-wheelslot').classList.add('hide');
     if (wheel) { quick.timeOn = true; qWheel(true); } else { qText(); setTimeout(() => $('#q-what').focus(), 60); }
+    quickLinks();
   }
-  function closeQuick() { $('#quick').classList.remove('on'); $('#q-what').blur(); quick = null; }
+  function closeQuick() { $('#quick').classList.remove('on'); $('#q-what').blur(); quick = null; quickLinks(); }
   function saveQuick() {
     if (!quick) return;
     const title = $('#q-what').value.trim();
@@ -1539,6 +1634,8 @@
   function openList(t, day) {
     listOpen = { id: t.id, day: day || today() };
     $('#l-addrow').classList.add('hide');
+    $('#l-add').classList.remove('hide');
+    $('#l-addtitle').classList.remove('hide');
     $('#l-input').value = '';
     show('list');
     const sc = $('#s-list .scroll'); if (sc) sc.scrollTop = 0;
@@ -1580,6 +1677,7 @@
         if (v && v !== t.title) { snapshot(); updateTask(t, { title: v }); commit('Renamed', true); }
       };
       input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); input.blur(); } });
+      input.addEventListener('input', () => linksSoon(renderLinks));
       input.addEventListener('blur', save_);
     } else {
       $('#l-titleinput').value = t.title;
@@ -1596,7 +1694,18 @@
       $('#l-left').textContent = c.done === c.total ? 'All done' : `${c.total - c.done} left`;
       $('#l-barfill').style.width = Math.round(100 * c.done / c.total) + '%';
     }
-    $('#l-steps').innerHTML = c.total ? stepsOf(t).map((s) => {
+    const all = stepsOf(t);
+    $('#l-steps').innerHTML = all.length ? all.map((s, i) => {
+      if (s.head) {
+        // how many of the steps under this title are done
+        let n = 0, dn = 0;
+        for (let j = i + 1; j < all.length && !all[j].head; j++) { n++; if (stepDone(t, all[j], day)) dn++; }
+        return `<div class="step head">
+        <button class="sbtn" data-step="${esc(s.id)}" aria-label="Title: ${esc(s.text)}. Tap to rename"><span class="stx">${esc(s.text)}</span>${n ? `<span class="hcount">${dn}/${n}</span>` : ''}</button>
+        <span class="sgrip" data-grip="${esc(s.id)}" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg></span>
+        <button class="sdel" data-stepdel="${esc(s.id)}" aria-label="Delete title: ${esc(s.text)}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>`;
+      }
       const d = stepDone(t, s, day);
       return `<div class="step${d ? ' done' : ''}">
         <button class="sbtn" data-step="${esc(s.id)}" role="checkbox" aria-checked="${d}"><span class="sbox">${d ? ICON_CHECK : ''}</span><span class="stx">${linkify(s.text)}</span></button>
@@ -1609,21 +1718,31 @@
     $('#l-delete').innerHTML = ICON_TRASH + 'Delete';
     $('#l-delete').setAttribute('aria-label', t.repeat ? 'Delete, choose this day or every repeat' : 'Delete this reminder');
   }
-  function openAddStep() {
+  let addMode = 'step';
+  function setAddMode(m) {
+    addMode = m;
+    $('#l-addrow').classList.toggle('titlemode', m === 'title');
+    $('#l-input').placeholder = m === 'title' ? 'Type a title, like Morning or Calls' : 'Type a checklist item';
+    $('#l-input').setAttribute('aria-label', m === 'title' ? 'New title' : 'New checklist item');
+  }
+  function openAddStep(mode) {
+    setAddMode(mode || 'step');
     $('#l-addrow').classList.remove('hide');
     $('#l-add').classList.add('hide');
+    $('#l-addtitle').classList.add('hide');
     setTimeout(() => { $('#l-input').focus(); $('#l-addrow').scrollIntoView({ block: 'nearest' }); }, 30);
   }
   function addStepFromInput(keepOpen) {
     const t = listOpen && findTask(listOpen.id);
     const v = $('#l-input').value.trim();
     if (t && v) {
-      // pasted lines become separate steps
-      addSteps(t, v.split(/\n+/), listOpen.day);
+      // pasted lines become separate steps; after a title, the next ones are its steps
+      addSteps(t, v.split(/\n+/), listOpen.day, addMode === 'title');
       $('#l-input').value = '';
+      if (addMode === 'title') setAddMode('step');
       save(); renderList(); renderAll();
     }
-    if (!keepOpen) { $('#l-addrow').classList.add('hide'); $('#l-add').classList.remove('hide'); }
+    if (!keepOpen) { $('#l-addrow').classList.add('hide'); $('#l-add').classList.remove('hide'); $('#l-addtitle').classList.remove('hide'); setAddMode('step'); }
     else setTimeout(() => { $('#l-input').focus(); $('#l-addrow').scrollIntoView({ block: 'nearest' }); }, 0);
   }
   function renameFromList() {
@@ -1933,16 +2052,18 @@
       remind_minutes: { type: 'integer', description: 'Minutes before the time to ring. 0 = at the time, -1 = no alarm. Omit to use the default.' },
       repeat: { type: 'string', enum: ['none', 'daily', 'weekdays', 'weekly'] },
       notes: { type: 'string' },
-      steps: { type: 'array', items: { type: 'string' }, description: 'Checklist steps in order. Use when the user lists several things to do under one reminder, e.g. "Kinyua tasks: call leads, post listings".' } }, required: ['title', 'date'] } },
+      steps: { type: 'array', items: { type: 'string' }, description: 'Checklist steps in order. Use when the user lists several things to do under one reminder, e.g. "Kinyua tasks: call leads, post listings". Start a step with "# " to make it a title that groups the steps after it.' },
+      priority: { type: 'boolean', description: 'true makes it a priority (starred)' } }, required: ['title', 'date'] } },
     { name: 'add_steps', description: "Add checklist steps to an existing task's checklist.", input_schema: { type: 'object', properties: {
-      id: { type: 'string' }, steps: { type: 'array', items: { type: 'string' } } }, required: ['id', 'steps'] } },
+      id: { type: 'string' }, steps: { type: 'array', items: { type: 'string' }, description: 'Start one with "# " to make it a title.' } }, required: ['id', 'steps'] } },
     { name: 'set_step_done', description: 'Tick or untick one checklist step for one day.', input_schema: { type: 'object', properties: {
       id: { type: 'string', description: 'Task id' }, step_id: { type: 'string' }, date: { type: 'string', description: 'YYYY-MM-DD, the day of the occurrence' }, done: { type: 'boolean' } }, required: ['id', 'step_id', 'date'] } },
     { name: 'delete_step', description: 'Remove one checklist step (it goes to History and can be restored).', input_schema: { type: 'object', properties: {
       id: { type: 'string' }, step_id: { type: 'string' } }, required: ['id', 'step_id'] } },
     { name: 'update_task', description: 'Change a task. Only send fields that change. time "" removes the time.', input_schema: { type: 'object', properties: {
       id: { type: 'string' }, title: { type: 'string' }, date: { type: 'string', description: 'YYYY-MM-DD (start date for repeating tasks)' },
-      time: { type: 'string' }, remind_minutes: { type: 'integer' }, repeat: { type: 'string', enum: ['none', 'daily', 'weekdays', 'weekly'] }, notes: { type: 'string' } }, required: ['id'] } },
+      time: { type: 'string' }, remind_minutes: { type: 'integer' }, repeat: { type: 'string', enum: ['none', 'daily', 'weekdays', 'weekly'] }, notes: { type: 'string' },
+      priority: { type: 'boolean', description: 'true makes it a priority (starred), false removes that' } }, required: ['id'] } },
     { name: 'set_done', description: 'Mark a task done or not done for one day.', input_schema: { type: 'object', properties: {
       id: { type: 'string' }, date: { type: 'string', description: 'The day of the occurrence, YYYY-MM-DD' }, done: { type: 'boolean' } }, required: ['id', 'date'] } },
     { name: 'move_task', description: 'Move one occurrence of a task to another day (e.g. to tomorrow).', input_schema: { type: 'object', properties: {
@@ -1958,8 +2079,9 @@
     if (t.repeat) { o.repeat = t.repeat; o.done_on = (t.doneDates || []).filter((d) => d >= addDays(today(), -7)); if ((t.skipDates || []).length) o.skipped_on = t.skipDates; }
     else o.done = !!t.done;
     o.day = dayLabel(t.date);
+    if (t.star) o.priority = true;
     if (t.notes) o.notes = t.notes;
-    if (stepsOf(t).length) o.steps = stepsOf(t).map((s) => ({ step_id: s.id, text: s.text, done: stepDone(t, s, t.repeat ? today() : t.date) }));
+    if (stepsOf(t).length) o.steps = stepsOf(t).map((s) => s.head ? { step_id: s.id, title: s.text } : { step_id: s.id, text: s.text, done: stepDone(t, s, t.repeat ? today() : t.date) });
     return o;
   }
   /** How a day is named to the user: "today", "tomorrow" or "Thursday 10 December". */
@@ -1972,10 +2094,10 @@
   }
   function planLine(t, day) {
     const done = isDone(t, day), c = stepCount(t, day);
-    let s = `- ${t.time ? fmt12(t.time) : 'any time'}: ${t.title}${done ? ' (done)' : ''}${t.repeat ? ' [' + repeatLabel(t).toLowerCase() + ']' : ''} (id ${t.id})`;
+    let s = `- ${t.time ? fmt12(t.time) : 'any time'}: ${t.title}${t.star ? ' [priority]' : ''}${done ? ' (done)' : ''}${t.repeat ? ' [' + repeatLabel(t).toLowerCase() + ']' : ''} (id ${t.id})`;
     if (t.time) s += t.remind == null ? ', no alarm' : `, alarm ${t.remind} min before`;
     if (t.notes) s += ` · notes: ${t.notes}`;
-    if (c.total) s += `\n  checklist ${c.done} of ${c.total} done: ` + stepsOf(t).map((x) => `${x.text}${stepDone(t, x, day) ? ' [done]' : ''} (step ${x.id})`).join('; ');
+    if (c.total) s += `\n  checklist ${c.done} of ${c.total} done: ` + stepsOf(t).map((x) => x.head ? `[title: ${x.text}] (step ${x.id})` : `${x.text}${stepDone(t, x, day) ? ' [done]' : ''} (step ${x.id})`).join('; ');
     return s;
   }
   /**
@@ -2008,13 +2130,14 @@
     return `You are Easy AI, the user's personal assistant inside their phone planner app.
 Now: ${DOW[n.getDay()]} ${n.getDate()} ${MON[n.getMonth()]} ${n.getFullYear()} (${d}), ${pad(n.getHours())}:${pad(n.getMinutes())}${tz ? ' ' + tz : ''}.
 Your replies are shown and read aloud, so write the way a person speaks: 1 to 3 short sentences, natural contractions, no markdown, no lists, no emoji, say times like "4pm" or "10:30am", say days like "tomorrow" or "Friday".
-Your speaking style: ${TONES[tone()].say}.
+Your speaking style: ${TONES[tone()].say}, but always short and plain: no greetings, no pleasantries, no filler, no small talk unless they start it.
 Asking for a brief or a rundown ("brief me", "brief me about tomorrow") is a question, never a command: don't change the brief times for it.
 Commands (add, change, move, mark done, delete, set brief times): carry them out with the tools silently, then reply with exactly "Done." and nothing else. Do not repeat back what you did, the time, or the details. Several commands at once: still just "Done."
 Only speak more when you must: if a command is unclear or missing something essential, ask one short question; if a tool fails, say so in one short sentence.
 Questions (what's left, what's tomorrow, anything else): answer briefly and naturally, like a person talking. If they are just chatting, chat back briefly and warmly. If they say goodbye or that's all, say a short goodbye.
-Use the tools to add, change, move, complete or delete tasks and to change brief times. Never say you did something unless you called the tool and it worked. If which task is unclear, ask one short question.
+Use the tools to add, change, move, complete or delete tasks and to change brief times. A request to change a task is always a request to change it, even if the plan seems to show it already that way: carry it out. Never say you did something unless you called the tool and it worked. If which task is unclear, ask one short question.
 "Remind me at 4pm" means a task at 16:00 with the default alarm (${s.defaultRemind} min before) unless they say otherwise. If they give no time, make it an any-time task.
+A reminder can be a priority (starred: it goes first and the brief starts with it). "Make X a priority", "set a priority reminder to call Jane at 3", "X is urgent": set priority true (add_task or update_task). "Not a priority any more": priority false.
 A reminder can have a checklist of steps. When the user lists several things to do under one reminder ("Kinyua tasks: call leads, post listings, book viewings"), make one task with those steps (add_task with steps). Use add_steps, set_step_done and delete_step to change a checklist. When asked what's left, mention unfinished steps briefly.
 To answer questions about the plan (what's left, what's tomorrow, what's on Friday), read the plan below; don't call a tool.
 Days and dates: the app has already sorted every task into its day below. Never work out a weekday or a date yourself. Say a task's day exactly as its section names it ("today", "tomorrow", "Thursday 10 December"). If a section says nothing planned, say so; never borrow a task from another day. Use the counts given; don't count yourself. For dates in tools, copy the YYYY-MM-DD from the calendar.
@@ -2031,6 +2154,7 @@ ${planForAI()}`;
         if (x.time && !validTime(x.time)) return { ok: false, error: 'time must be HH:MM 24-hour' };
         const t = addTask({ title: x.title, date: x.date, time: x.time || '', remind: x.remind_minutes, repeat: x.repeat === 'none' ? null : x.repeat, notes: x.notes });
         if (Array.isArray(x.steps) && x.steps.length) addSteps(t, x.steps);
+        if (x.priority === true) t.star = true;
         return { ok: true, task: taskForAI(t) };
       }
       const t = findTask(x.id);
@@ -2049,8 +2173,10 @@ ${planForAI()}`;
         ['title', 'date', 'time', 'notes'].forEach((k) => { if (x[k] !== undefined) f[k] = x[k]; });
         if (x.repeat !== undefined) f.repeat = x.repeat === 'none' ? null : x.repeat;
         if (x.remind_minutes !== undefined) f.remind = x.remind_minutes;
+        const was = whenText(t);
         updateTask(t, f);
-        return { ok: true, task: taskForAI(t) };
+        if (x.priority === true) t.star = true; else if (x.priority === false) delete t.star;
+        return { ok: true, changed: was !== whenText(t) ? `moved from ${was} to ${whenText(t)}` : 'updated', task: taskForAI(t) };
       }
       if (name === 'set_done') {
         if (!validDate(x.date)) return { ok: false, error: 'date must be YYYY-MM-DD' };
@@ -2059,9 +2185,10 @@ ${planForAI()}`;
       }
       if (name === 'move_task') {
         if (!validDate(x.from_date) || !validDate(x.to_date)) return { ok: false, error: 'dates must be YYYY-MM-DD' };
+        const was = whenText(t);
         const moved = moveTask(t, x.from_date, x.to_date);
         if (x.time && validTime(x.time)) updateTask(moved, { time: x.time });
-        return { ok: true, task: taskForAI(moved) };
+        return { ok: true, changed: `moved from ${was} to ${whenText(moved)}`, task: taskForAI(moved) };
       }
       if (name === 'delete_task') { deleteTask(t); return { ok: true, deleted: t.title, note: 'Kept in History for ' + (S.settings.keepDays || 30) + ' days' }; }
       if (name === 'add_steps') {
@@ -2173,9 +2300,10 @@ ${planForAI()}`;
     const start = convo.length;
     convo.push({ role: 'user', content: text });
     let changed = false, hadText = false, fixes = 0, sink = onText, checkMsg = null;
+    const sys = systemPrompt(), before = JSON.stringify(S.tasks);
     for (let round = 0; round < 7; round++) {
       if (round > 0 && hadText && sink) sink(' ');
-      const r = await askWithFallback({ max_tokens: 600, system: systemPrompt(), tools: TOOLS, messages: convo }, sink);
+      const r = await askWithFallback({ max_tokens: 600, system: sys, tools: TOOLS, messages: convo }, sink);
       if (r.status !== 200 || !r.json || !Array.isArray(r.json.content)) { convo.length = start; if (changed) commit(); return { text: claudeError(r), error: true }; }
       const msg = r.json;
       msg.content = msg.content.filter((b) => b && !(b.type === 'text' && !String(b.text || '').trim()) && !(b.type === 'thinking' && (!b.thinking || !b.signature)));
@@ -2213,6 +2341,8 @@ ${planForAI()}`;
         const fixed = errs.filter((e, i, a) => a.findIndex((x) => x.title === e.title) === i).map((e) => `${e.title} is ${e.when}.`).join(' ');
         return { text: fixed, corrected: true };
       }
+      // the change was made, so "it's already like that" is never the right answer
+      if (JSON.stringify(S.tasks) !== before && /\b(already|was set|is set|it'?s at)\b/i.test(out)) return { text: 'Done.', corrected: true };
       return { text: out || (changed ? 'Done.' : "Sorry, I didn't catch that. Could you say it again?"), corrected: fixes > 0 };
     }
     if (changed) commit();
@@ -2248,7 +2378,7 @@ ${planForAI()}`;
   function openTalk() {
     show('talk');
     if (!$('#k-msgs').children.length) {
-      addMsg('ai', hasKey() ? `Hi${S.settings.name ? ' ' + S.settings.name : ''}! Tell me what to remember, or ask what's on today.` :
+      addMsg('ai', hasKey() ? "Tell me what to remember, or ask what's on today." :
         "Hi! I can read your brief now. To chat freely and set reminders by voice, add your Claude API key in Settings.", false);
     }
     talkStatus(hasKey() ? 'Tap the mic and talk' : 'Try "Brief my day"', false);
@@ -2357,9 +2487,8 @@ ${planForAI()}`;
   }
   function leftText() {
     const d = today(), open = tasksOn(d).filter((t) => !isDone(t, d));
-    if (!open.length) return 'Nothing left for today. Nice work.';
-    const phrase = (t) => { const c = stepCount(t, d), n = c.total - c.done; return taskPhrase(t) + (c.total && n ? ` (${n} ${n === 1 ? 'step' : 'steps'} left)` : ''); };
-    return `${open.length === 1 ? 'One thing' : open.length + ' things'} left: ${listJoin(open.map(phrase))}.`;
+    if (!open.length) return 'Nothing left today.';
+    return grouped(open, open.length === 1 ? '' : open.length + ' left.');
   }
   function moveUnfinished() {
     const d = today(), open = tasksOn(d).filter((t) => !isDone(t, d));
@@ -2398,6 +2527,8 @@ ${planForAI()}`;
     closeEditor();
     stopListening();
     ring = r;
+    // "Move" pressed on the phone's notification: straight to picking the new time
+    if (r.move && r.kind !== 'brief') { ringMove(); return; }
     if (r.kind === 'brief') {
       if (r.answered) { startCall(r.brief || 'manual', r); return; }
       $('#i-sub').textContent = (r.brief === 'evening' ? 'Evening check-out' : 'Morning check-in') + (r.time ? ' · ' + fmt12full(r.time) : '');
@@ -2617,8 +2748,8 @@ ${planForAI()}`;
     if (ds.step) {
       const t = listOpen && findTask(listOpen.id), s = t && findStep(t, ds.step);
       if (!s) return;
-      // Only the box ticks it off; tapping anywhere else on the row edits the text
-      if (!e.target.closest('.sbox')) { editStepText(t, s); return; }
+      // Only the box ticks it off; tapping anywhere else on the row edits the text. A title is only renamed.
+      if (s.head || !e.target.closest('.sbox')) { editStepText(t, s); return; }
       const was = stepDone(t, s, listOpen.day);
       setStepDone(t, s.id, listOpen.day, !was);
       save(); renderList();
@@ -2631,7 +2762,7 @@ ${planForAI()}`;
       if (!t) return;
       snapshot();
       const s = deleteStep(t, ds.stepdel);
-      if (s) { syncDoneFromSteps(t, listOpen.day); commit('Step deleted · in History', true); }
+      if (s) { syncDoneFromSteps(t, listOpen.day); commit((s.head ? 'Title' : 'Step') + ' deleted · in History', true); }
       return;
     }
     if (ds.restore) {
@@ -2736,7 +2867,11 @@ ${planForAI()}`;
       case 'l-details': { const t = listOpen && findTask(listOpen.id); if (t) openEditor(t, listOpen.day); break; }
       case 'l-meta': { const t = listOpen && findTask(listOpen.id); if (t) openQuick(listOpen.day, t, true); break; }
       case 'l-rename': renameFromList(); break;
-      case 'l-add': openAddStep(); break;
+      case 'l-add': openAddStep('step'); break;
+      case 'l-addtitle': openAddStep('title'); break;
+      case 'l-share': { const t = listOpen && findTask(listOpen.id); if (t) shareText(reminderShareText(t, listOpen.day), t.title); break; }
+      case 'p-share': shareText(planShareText(), 'My plan'); break;
+      case 'r-move': ringMove(); break;
       case 'l-addsave': addStepFromInput(true); break;
       case 'l-delete': {
         const t = listOpen && findTask(listOpen.id);
@@ -2782,6 +2917,8 @@ ${planForAI()}`;
   $('#rowmenu').addEventListener('click', (e) => { if (e.target.id === 'rowmenu') closeRowMenu(); });
   $('#q-what').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); saveQuick(); } });
   $('#set-q').addEventListener('input', filterSettings);
+  $('#q-what').addEventListener('input', () => linksSoon(quickLinks));
+  $('#q-what').addEventListener('paste', () => setTimeout(quickLinks, 0));
   $('#set-q').addEventListener('keydown', (e) => { if (e.key === 'Escape' && e.target.value) { e.stopPropagation(); e.target.value = ''; filterSettings(); } if (e.key === 'Enter') e.target.blur(); });
   document.addEventListener('keydown', (e) => {
     if (e.target.id !== 'p-goalin') return;
@@ -2799,6 +2936,7 @@ ${planForAI()}`;
   $('#m-date').addEventListener('change', (e) => { if (e.target.value) doMove(e.target.value); });
   $('#e-form').addEventListener('submit', (e) => {
     e.preventDefault();
+    if ($('#sheet').classList.contains('movemode')) { moveFromSheet(); return; }
     const title = $('#e-what').value.trim();
     if (!title) { $('#e-err').textContent = 'Give it a name.'; return; }
     const date = $('#e-date').value || today();

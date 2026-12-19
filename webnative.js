@@ -114,14 +114,18 @@
     return 'sounds/' + key + '.ogg';
   }
   function stopRing() { if (ringAudio) { try { ringAudio.pause(); } catch (e) { } ringAudio = null; } }
+  // A reminder plays its light chime once, softly. A brief call rings like a phone for up to 30 seconds.
   function startRing(brief) {
     stopRing();
     const st = state();
     const s = st.settings || {};
-    ringAudio = new Audio(soundUrl(brief ? s.ringtone : s.chime, brief));
-    ringAudio.loop = true;
-    ringAudio.play().catch(() => { });
-    setTimeout(stopRing, 90 * 1000);
+    const a = new Audio(soundUrl(brief ? s.ringtone : s.chime, brief));
+    a.loop = !!brief;
+    a.volume = brief ? 0.9 : 0.6;
+    a.onended = () => { if (ringAudio === a) ringAudio = null; };
+    ringAudio = a;
+    a.play().catch(() => { });
+    if (brief) setTimeout(() => { if (ringAudio === a) stopRing(); }, 30 * 1000);
   }
   let previewAudio = null;
 
@@ -149,7 +153,7 @@
       if ('Notification' in window && Notification.permission === 'granted') {
         const n = new Notification(ring.kind === 'brief' ? 'Easy AI is calling' : (ring.title || 'Reminder'), {
           body: ring.kind === 'brief' ? (ring.brief === 'evening' ? 'Evening check-out' : 'Morning check-in') : 'Reminder' + (ring.time ? ' · ' + ring.time : ''),
-          icon: 'icons/icon-192.png', tag: ring.key, requireInteraction: true
+          icon: 'icons/icon-192.png', tag: ring.key, requireInteraction: true, silent: true
         });
         n.onclick = () => { window.focus(); n.close(); };
       }
@@ -164,7 +168,7 @@
       for (const day of [today, ymd(new Date(now + 86400000))]) {
         if (!occurs(t, day) || isDone(t, day)) continue;
         const when = at(day, t.time) - Number(t.remind) * 60000;
-        const key = 'task:' + t.id + ':' + day;
+        const key = 'task:' + t.id + ':' + day + ':' + t.time;
         if (now >= when && now - when < 120000 && !fired.has(key)) {
           markFired(key);
           fire({ kind: 'reminder', taskId: t.id, title: t.title, day, time: t.time, remind: t.remind, key });
