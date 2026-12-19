@@ -666,3 +666,52 @@ html #s-list .lfoot #l-delete,html.web #s-list .lfoot #l-delete{display:inline-f
 .qlinks .lthumb{width:52px;height:52px}
 /* Move sheet when moving a ringing reminder: day and time only */
 #sheet.movemode .what,#sheet.movemode .chips2,#sheet.movemode #e-delete,#sheet.movemode #e-notime{display:none!important}
+/* Goals: several per period, each with its reminders as checklist steps */
+.glist{display:flex;flex-direction:column;gap:8px}
+.glabel{margin:0 4px;font-size:12px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--blue);display:flex;align-items:center;gap:6px}
+.gcard .gtext{display:flex;flex-direction:column;gap:2px;margin-top:0;min-height:44px;justify-content:center}
+.gcard .gname{font-size:17px;line-height:1.3;font-weight:800;overflow-wrap:anywhere}
+.gcard.done .gname{color:var(--faint);text-decoration:line-through}
+.gcard.done .gtext{text-decoration:none}
+.gcard .meta{font-size:13px;font-weight:500;color:var(--mute);text-decoration:none}
+.ghint{font-size:13px;font-weight:500;color:var(--mute)}
+.gchk .ringwrap{width:24px;height:24px;display:block}
+.gchk .gdone{width:24px;height:24px;border-radius:7px;background:var(--blue);display:grid;place-items:center}
+.gcard .gchk span:not(.ringwrap):not(.gdone){width:24px;height:24px;border-radius:7px;border:2px solid var(--blue);display:grid;place-items:center}
+.gcard.done .gchk span:not(.ringwrap):not(.gdone){background:var(--blue)}
+.gflag{display:inline-flex;vertical-align:-1px;margin-right:5px;color:var(--blue)}
+.gflag svg{width:13px;height:13px}
+/* the goal card: same look as the reminder's checklist card */
+#goalsheet{position:fixed;inset:0;z-index:26;display:none;flex-direction:column;justify-content:flex-end;padding:10px;background:rgba(22,24,29,.08)}
+#goalsheet.on{display:flex}
+.gsheet{width:100%;max-height:80%;overflow-y:auto;background:#fff;border-radius:20px;box-shadow:0 10px 30px rgba(22,24,29,.18);padding:10px 10px 6px 16px;display:flex;flex-direction:column;gap:6px;animation:up .16s ease}
+#g-title{flex:1;min-width:0;min-height:44px;border:0;outline:0;padding:0;font-size:17px;font-weight:800;background:transparent;color:var(--ink)}
+.gperiod{font-size:13px;font-weight:700;color:var(--blue);display:flex;align-items:center;gap:6px}
+.gsheet .lprog{margin:4px 6px 2px 0}
+.gsheet .lbarbg{background:var(--hi)}
+#g-barfill{height:100%;border-radius:4px;background:var(--blue);transition:width .2s}
+#g-items{padding-right:6px}
+.gsheet .stx{display:flex;flex-direction:column}
+.gwhen{font-size:13px;font-weight:500;color:var(--mute);text-decoration:none}
+.step.done .gwhen{text-decoration:none}
+.gsheet .lhint{margin:2px 6px 0 0}
+.gsheet .lfoot .ldel{margin-left:0}
+/* the goal picker */
+#goalpick{position:fixed;inset:0;z-index:27;display:none;align-items:flex-end;padding:10px;background:rgba(22,24,29,.25)}
+#goalpick.on{display:flex}
+.gprow{display:grid!important;grid-template-columns:36px minmax(0,1fr);align-items:center;width:100%;min-height:56px!important}
+.gprow .sbox.on{background:var(--blue);border-color:var(--blue)}
+.gptx{display:flex;flex-direction:column;gap:1px;min-width:0}
+.gptx b{padding:0!important;font-size:16px!important;color:var(--ink)!important;white-space:normal!important}
+.gptx small{font-size:13px;font-weight:600;color:var(--mute)}
+.rmcard .gpdone{margin-top:4px;text-align:center;background:var(--blue);color:#fff;font-weight:800}
+html.dark .gsheet{background:#1b1c23}
+@media (min-width:900px){
+  html.web #goalsheet,html.web #goalpick{align-items:center;justify-content:center}
+  html.web .gsheet{width:480px;max-height:min(780px,88vh);border-radius:18px;box-shadow:0 20px 60px rgba(22,24,29,.2)}
+  html.web #goalsheet{background:rgba(22,24,29,.3)}
+  html.web #goalpick .rmcard{max-width:460px}
+}
+.gcard .gchk .ringwrap{border:0;border-radius:0;background:none}
+#g-items .step.done .stx{text-decoration:none;color:inherit}
+#g-items .step.done .gt{color:var(--faint);text-decoration:line-through}

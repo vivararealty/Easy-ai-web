@@ -526,6 +526,8 @@
   }
   function goBack() { show(stack.pop() || 'today', false); }
   function back() {
+    if ($('#goalpick').classList.contains('on')) { closeGoalPick(); return true; }
+    if ($('#goalsheet').classList.contains('on')) { closeGoal(); return true; }
     if ($('#sheet').classList.contains('on')) { closeEditor(); return true; }
     if ($('#movesheet').classList.contains('on')) { closeMove(); return true; }
     if ($('#quick').classList.contains('on')) { closeQuick(); return true; }
@@ -771,7 +773,16 @@
   const weekStart = (k) => addDays(k, -parse(k).getDay());
   const monthEnd = (mk) => { const p = parse(mk + '-01'); return ymd(new Date(p.getFullYear(), p.getMonth() + 1, 0)); };
   const dayShort = (k) => { const p = parse(k); return DOW[p.getDay()].slice(0, 3) + ' ' + p.getDate(); };
-  function goalsMap() { const g = S.settings.goals; if (!g || typeof g !== 'object' || Array.isArray(g)) S.settings.goals = {}; return S.settings.goals; }
+  function goalsMap() {
+    let G = S.settings.goals;
+    if (!G || typeof G !== 'object' || Array.isArray(G)) G = S.settings.goals = {};
+    Object.keys(G).forEach((k) => {
+      const v = G[k];
+      if (Array.isArray(v)) return;
+      G[k] = v && v.t ? [{ id: 'g' + k.replace(/[^0-9a-z]/gi, ''), t: v.t, done: !!v.done, links: [] }] : [];
+    });
+    return G;
+  }
   function planKey() {
     const a = plan.at;
     return plan.view === 'day' ? 'd:' + a : plan.view === 'week' ? 'w:' + weekStart(a) : plan.view === 'month' ? 'm:' + a.slice(0, 7) : 'y:' + a.slice(0, 4);
@@ -821,17 +832,6 @@
     }
     const y = p.getFullYear();
     return { title: String(y), sub: periodSub(y + '-01-01', y + '-12-31'), goal: y + ' goal', set: 'Set a goal for ' + y };
-  }
-  function goalHtml(h) {
-    const key = planKey(), g = goalsMap()[key];
-    if (goalEdit === key) {
-      return `<div class="gedit"><label class="glbl" for="p-goalin">${ICON_FLAG}${esc(h.goal)}</label>
-        <input id="p-goalin" maxlength="120" value="${esc(g ? g.t : '')}" placeholder="What do you want to achieve?" enterkeyhint="done" autocomplete="off">
-        <div class="gacts"><button id="p-goalcancel">Cancel</button><button class="gsave" id="p-goalsave">Save goal</button></div></div>`;
-    }
-    if (!g || !g.t) return `<button class="gset" id="p-goalset">${ICON_FLAG}${esc(h.set)}</button>`;
-    return `<div class="gcard${g.done ? ' done' : ''}"><div><div class="glbl">${ICON_FLAG}${esc(h.goal)}</div><button class="gtext" id="p-goaltext" aria-label="Change goal: ${esc(g.t)}">${esc(g.t)}</button></div>
-      <button class="gchk" id="p-goaldone" role="checkbox" aria-checked="${!!g.done}" aria-label="Goal reached"><span>${g.done ? ICON_CHECK : ''}</span></button></div>`;
   }
   function daySection(k, label) {
     const td = today(), list = tasksOn(k);
@@ -907,8 +907,9 @@
     $('#p-sub').textContent = h.sub;
     $('#p-prev').setAttribute('aria-label', 'Previous ' + plan.view);
     $('#p-next').setAttribute('aria-label', 'Next ' + plan.view);
-    $('#p-goal').innerHTML = goalHtml(h);
+    $('#p-goal').innerHTML = goalsHtml(h);
     $('#p-body').innerHTML = plan.view === 'day' ? planDayHtml() : plan.view === 'week' ? planWeekHtml() : plan.view === 'month' ? planMonthHtml() : planYearHtml();
+    flagLinked();
     if (typing !== null && $('#p-goalin')) { $('#p-goalin').value = typing; $('#p-goalin').focus(); }
   }
   function scrollPlanTop() { const sc = $('#s-plan .scroll'); if (sc) sc.scrollTop = 0; }
@@ -946,37 +947,214 @@
     renderPlan();
     scrollPlanTop();
   }
+  // ---------- goals: several per day, week, month or year; reminders count toward them like checklist steps ----------
+  // S.settings.goals = { 'w:2026-12-13': [{ id, t: 'Finish Kinyua tasks', done, links: [taskId, …] }], … }
   function startGoalEdit() {
-    goalEdit = planKey();
+    goalEdit = planKey() + '|new';
     renderPlan();
     const inp = $('#p-goalin');
-    if (inp) { inp.focus(); try { inp.setSelectionRange(inp.value.length, inp.value.length); } catch (e) { } }
+    if (inp) inp.focus();
   }
   /** Old day and week goals are let go after a year so the list stays small. */
   function pruneGoals(G) {
     const cut = addDays(today(), -400);
-    Object.keys(G).forEach((k) => { if (/^[dw]:/.test(k) && k.slice(2) < cut) delete G[k]; });
+    Object.keys(G).forEach((k) => { if ((/^[dw]:/.test(k) && k.slice(2) < cut) || !(G[k] || []).length) delete G[k]; });
+  }
+  /** Changes the goals with fn(copy), then saves and redraws. */
+  function editGoals(fn) {
+    const G = {};
+    Object.entries(goalsMap()).forEach(([k, list]) => { G[k] = list.map((g) => Object.assign({}, g, { links: (g.links || []).slice() })); });
+    const out = fn(G);
+    pruneGoals(G);
+    S.settings.goals = G;
+    save();
+    if (cur === 'plan' || base === 'plan') renderPlan();
+    if ($('#goalsheet').classList.contains('on')) renderGoalSheet();
+    return out;
   }
   function saveGoal() {
     const inp = $('#p-goalin');
     if (!inp || !goalEdit) return;
-    const key = goalEdit, v = inp.value.replace(/\s+/g, ' ').trim().slice(0, 120);
-    const G = Object.assign({}, goalsMap()), old = G[key];
-    if (v) G[key] = { t: v, done: !!(old && old.t === v && old.done) }; else delete G[key];
-    pruneGoals(G);
-    S.settings.goals = G;
+    const key = goalEdit.split('|')[0], v = inp.value.replace(/\s+/g, ' ').trim().slice(0, 120);
     goalEdit = null;
-    save(); renderPlan();
-    toast(v ? 'Goal saved' : (old ? 'Goal removed' : ''));
+    if (!v) { renderPlan(); return; }
+    editGoals((G) => { G[key] = (G[key] || []).concat([{ id: 'g' + uid().slice(1), t: v, done: false, links: [] }]); });
+    toast('Goal added. Long-press a reminder to add it to the goal');
   }
-  function toggleGoal() {
-    const key = planKey(), G = Object.assign({}, goalsMap()), g = G[key];
-    if (!g) return;
-    G[key] = { t: g.t, done: !g.done };
-    S.settings.goals = G;
-    save(); renderPlan();
-    if (!g.done) toast('Goal reached. Well done!');
+  function findGoal(id) {
+    for (const [key, list] of Object.entries(goalsMap())) { const g = list.find((x) => x.id === id); if (g) return { key, g }; }
+    return null;
   }
+  /** The first and last day of a goal's period. */
+  function goalPeriod(key) {
+    const v = key.slice(2);
+    if (key[0] === 'd') return [v, v];
+    if (key[0] === 'w') return [v, addDays(v, 6)];
+    if (key[0] === 'm') return [v + '-01', monthEnd(v)];
+    return [v + '-01-01', v + '-12-31'];
+  }
+  function goalKeyLabel(key) {
+    const td = today(), v = key.slice(2), nowY = String(new Date().getFullYear());
+    if (key[0] === 'd') return v === td ? 'Today' : v === addDays(td, 1) ? 'Tomorrow' : shortDate(v);
+    if (key[0] === 'w') { const ts = weekStart(td); return v === ts ? 'This week' : v === addDays(ts, 7) ? 'Next week' : 'Week of ' + rangeText(v, v, true); }
+    if (key[0] === 'm') { const p = parse(v + '-01'); return MON[p.getMonth()] + (v.slice(0, 4) !== nowY ? ' ' + v.slice(0, 4) : ''); }
+    return v;
+  }
+  /** A goal's steps: each linked reminder once, or each day a repeating one happens in the goal's period. */
+  function goalItems(key, g) {
+    const [a, b] = goalPeriod(key), out = [];
+    (g.links || []).forEach((id) => {
+      const t = findTask(id);
+      if (!t) return;
+      if (!t.repeat) { out.push({ t, k: t.date }); return; }
+      for (let k = a < t.date ? t.date : a; k <= b; k = addDays(k, 1)) if (occurs(t, k)) out.push({ t, k });
+    });
+    return out.sort((x, y) => (x.k + (x.t.time || '99:99')).localeCompare(y.k + (y.t.time || '99:99')));
+  }
+  function goalCount(key, g) { const it = goalItems(key, g); return { total: it.length, done: it.filter((x) => isDone(x.t, x.k)).length }; }
+  /** Done when every linked reminder is done; a goal with none is ticked by hand. */
+  function goalIsDone(key, g) { const c = goalCount(key, g); return c.total ? c.done === c.total : !!g.done; }
+  function doneGoalIds() {
+    const s = new Set();
+    Object.entries(goalsMap()).forEach(([key, list]) => list.forEach((g) => { if (goalIsDone(key, g)) s.add(g.id); }));
+    return s;
+  }
+  function linkedTaskIds() {
+    const s = new Set();
+    Object.values(goalsMap()).forEach((list) => list.forEach((g) => (g.links || []).forEach((id) => s.add(id))));
+    return s;
+  }
+  function goalsHtml(h) {
+    const key = planKey(), list = goalsMap()[key] || [];
+    const label = h.goal.replace(/^Goal for/, 'Goals for').replace(/goal$/, 'goals');
+    let out = list.length ? `<h2 class="glabel">${ICON_FLAG}${esc(label)}</h2>` : '';
+    list.forEach((g) => {
+      const c = goalCount(key, g), done = goalIsDone(key, g);
+      const meta = c.total
+        ? `<span class="meta"><span class="mi">${ICON_LIST}${c.done} of ${c.total} done<span class="minibar"><i style="width:${Math.round(100 * c.done / c.total)}%"></i></span></span></span>`
+        : '<span class="ghint">Long-press a reminder below to add it</span>';
+      const right = c.total
+        ? `<button class="gchk" data-goal="${esc(g.id)}" aria-label="Open goal: ${c.done} of ${c.total} done"><span class="ringwrap">${done ? `<span class="gdone">${ICON_CHECK}</span>` : ringSvg(c.done, c.total)}</span></button>`
+        : `<button class="gchk" data-goaldone="${esc(g.id)}" role="checkbox" aria-checked="${done}" aria-label="Goal reached"><span>${done ? ICON_CHECK : ''}</span></button>`;
+      out += `<div class="gcard${done ? ' done' : ''}"><button class="gtext" data-goal="${esc(g.id)}" aria-label="Open goal: ${esc(g.t)}"><span class="gname">${esc(g.t)}</span>${meta}</button>${right}</div>`;
+    });
+    if (goalEdit === key + '|new') {
+      out += `<div class="gedit"><label class="glbl" for="p-goalin">${ICON_FLAG}${list.length ? 'Another goal' : esc(h.goal)}</label>
+        <input id="p-goalin" maxlength="120" placeholder="What do you want to achieve?" enterkeyhint="done" autocomplete="off">
+        <div class="gacts"><button id="p-goalcancel">Cancel</button><button class="gsave" id="p-goalsave">Save goal</button></div></div>`;
+    } else out += `<button class="gset" id="p-goaladd">${list.length ? '+ Add another goal' : ICON_FLAG + esc(h.set)}</button>`;
+    return `<div class="glist">${out}</div>`;
+  }
+  /** Linked reminders show a small flag in Your plan. */
+  function flagLinked() {
+    const linked = linkedTaskIds();
+    if (!linked.size) return;
+    $$('#p-body [data-edit]').forEach((b) => {
+      if (!linked.has(b.dataset.edit)) return;
+      const ti = b.querySelector('.ti, .pt');
+      if (ti && !ti.querySelector('.gflag')) ti.insertAdjacentHTML('afterbegin', `<span class="gflag" title="Counts toward a goal">${ICON_FLAG}</span>`);
+    });
+  }
+  function toggleGoal(id) {
+    const f = findGoal(id);
+    if (!f) return;
+    const was = !!f.g.done;
+    editGoals((G) => { const g = G[f.key].find((x) => x.id === id); g.done = !g.done; });
+    if (!was) toast('Goal reached: ' + f.g.t);
+  }
+
+  // the goal card: the same card as a checklist, with the goal's reminders as its steps
+  let goalOpen = null;
+  function openGoal(id) {
+    if (!findGoal(id)) return;
+    goalOpen = id;
+    $('#goalsheet').classList.add('on');
+    renderGoalSheet();
+  }
+  function closeGoal() {
+    const inp = $('#g-title');
+    if (goalOpen && inp) {
+      const f = findGoal(goalOpen), v = inp.value.replace(/\s+/g, ' ').trim().slice(0, 120);
+      if (f && v && v !== f.g.t) editGoals((G) => { G[f.key].find((x) => x.id === goalOpen).t = v; });
+    }
+    goalOpen = null;
+    $('#goalsheet').classList.remove('on');
+    if (cur === 'plan') renderPlan();
+  }
+  function renderGoalSheet() {
+    const f = goalOpen && findGoal(goalOpen);
+    if (!f) { $('#goalsheet').classList.remove('on'); goalOpen = null; return; }
+    const { key, g } = f, items = goalItems(key, g), c = goalCount(key, g), [a, b] = goalPeriod(key);
+    if (document.activeElement !== $('#g-title')) $('#g-title').value = g.t;
+    $('#g-period').textContent = goalKeyLabel(key) + "'s goal" + (a === b ? '' : ' · ' + rangeText(a, b, true));
+    $('#g-prog').classList.toggle('hide', !c.total);
+    if (c.total) {
+      $('#g-done').textContent = `${c.done} of ${c.total} done`;
+      $('#g-left').textContent = c.done === c.total ? 'Goal reached' : `${c.total - c.done} left`;
+      $('#g-barfill').style.width = Math.round(100 * c.done / c.total) + '%';
+    }
+    $('#g-items').innerHTML = items.map(({ t, k }) => {
+      const d = isDone(t, k);
+      const when = shortDate(k) + (t.time ? ' · ' + fmt12full(t.time) : '');
+      return `<div class="step${d ? ' done' : ''}">
+        <button class="sbtn" data-gtick="${esc(t.id)}" data-day="${k}" role="checkbox" aria-checked="${d}"><span class="sbox">${d ? ICON_CHECK : ''}</span><span class="stx"><span class="gt">${esc(stripLinks(t.title) || t.title)}</span><small class="gwhen">${esc(when)}</small></span></button>
+        <span></span>
+        <button class="sdel" data-gunlink="${esc(t.id)}" aria-label="Take ${esc(t.title)} out of this goal"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>`;
+    }).join('');
+    $('#g-hint').textContent = items.length ? 'Ticking a reminder here ticks it in your plan too.' : 'Long-press a reminder in Your plan to add it to this goal.';
+  }
+  /** Ticks a reminder, and says so when that finishes a goal. */
+  function tickWithGoals(t, day, fromGoal) {
+    const before = doneGoalIds(), was = isDone(t, day);
+    snapshot(); setDone(t, day, !was);
+    save(); renderAll();
+    if (goalOpen) renderGoalSheet();
+    const reached = [...doneGoalIds()].filter((id) => !before.has(id)).map((id) => findGoal(id)).filter(Boolean);
+    if (reached.length) toast('Goal reached: ' + reached[0].g.t, true);
+    else if (!was) toast('Done: ' + t.title, true);
+    return reached.length;
+  }
+
+  // long-press a reminder in Your plan: it joins a goal (elsewhere long-press still makes it a priority)
+  let pickFor = null;
+  function goalsForDay(k) {
+    const out = [];
+    ['d:' + k, 'w:' + weekStart(k), 'm:' + k.slice(0, 7), 'y:' + k.slice(0, 4)].forEach((key) => (goalsMap()[key] || []).forEach((g) => out.push({ key, g })));
+    return out;
+  }
+  function goalPick(t, day) {
+    const list = goalsForDay(day);
+    if (!list.length) { toast('Add a goal at the top first, then long-press to add reminders to it'); return; }
+    if (list.length === 1) {
+      const { key, g } = list[0], had = (g.links || []).includes(t.id);
+      linkGoal(key, g.id, t.id, !had);
+      toast((had ? 'Taken out of “' : 'Added to “') + g.t + '”', false, { label: 'Undo', fn: () => linkGoal(key, g.id, t.id, had) });
+      return;
+    }
+    pickFor = { id: t.id, day };
+    renderGoalPick();
+    $('#toast').classList.remove('on');
+    $('#goalpick').classList.add('on');
+  }
+  function linkGoal(key, gid, tid, on) {
+    editGoals((G) => {
+      const g = (G[key] || []).find((x) => x.id === gid);
+      if (!g) return;
+      g.links = (g.links || []).filter((x) => x !== tid);
+      if (on) g.links.push(tid);
+    });
+  }
+  function renderGoalPick() {
+    const t = pickFor && findTask(pickFor.id);
+    if (!t) return;
+    $('#gp-title').textContent = 'Add “' + t.title + '” to…';
+    $('#gp-list').innerHTML = goalsForDay(pickFor.day).map(({ key, g }) => {
+      const on = (g.links || []).includes(t.id);
+      return `<button type="button" class="gprow" data-gpick="${esc(key)}|${esc(g.id)}" role="checkbox" aria-checked="${on}"><span class="sbox${on ? ' on' : ''}">${on ? ICON_CHECK : ''}</span><span class="gptx"><b>${esc(g.t)}</b><small>${esc(goalKeyLabel(key))}</small></span></button>`;
+    }).join('');
+  }
+  function closeGoalPick() { $('#goalpick').classList.remove('on'); pickFor = null; }
 
   // ---------- sharing: a reminder or a plan goes out as plain text (WhatsApp, SMS, email…) ----------
   const fullDay = (k) => { const p = parse(k); return DOW[p.getDay()] + ' ' + p.getDate() + ' ' + MON[p.getMonth()] + (p.getFullYear() !== new Date().getFullYear() ? ' ' + p.getFullYear() : ''); };
@@ -996,9 +1174,9 @@
     return out.join('\n');
   }
   function planShareText() {
-    const h = planHead(), g = goalsMap()[planKey()], td = today(), a = plan.at;
+    const h = planHead(), key = planKey(), goals = goalsMap()[key] || [], td = today(), a = plan.at;
     const out = ['My plan for ' + (plan.view === 'day' || plan.view === 'week' ? h.sub : h.title)];
-    if (g && g.t) out.push('Goal: ' + g.t + (g.done ? ' (reached)' : ''));
+    goals.forEach((g) => { const c = goalCount(key, g); out.push('Goal: ' + g.t + (goalIsDone(key, g) ? ' (reached)' : c.total ? ` (${c.done} of ${c.total} done)` : '')); });
     const dayBlock = (k, label) => {
       const list = starFirst(tasksOn(k));
       out.push('', label);
@@ -1621,7 +1799,9 @@
       try { navigator.vibrate && navigator.vibrate(30); } catch (er) { }
       const t = findTask(b.dataset.move || b.dataset.edit);
       if (!t) return;
-      if (b.dataset.move) openMove(t, b.dataset.day); else toggleStar(t, b.dataset.day);
+      if (b.dataset.move) openMove(t, b.dataset.day);
+      else if (b.closest('#s-plan')) goalPick(t, b.dataset.day);
+      else toggleStar(t, b.dataset.day);
     }, 480);
   });
   ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => document.addEventListener(ev, () => clearTimeout(pressTimer)));
@@ -2729,9 +2909,7 @@ ${planForAI()}`;
     if (ds.nav) { if (ds.nav === 'calendar') calYear = false; stack.length = 0; show(ds.nav, false); return; }
     if (ds.done) {
       const t = findTask(ds.done); if (!t) return;
-      const was = isDone(t, ds.day);
-      snapshot(); setDone(t, ds.day, !was);
-      commit(was ? '' : 'Done: ' + t.title, !was);
+      tickWithGoals(t, ds.day, false);
       return;
     }
     if (ds.move) {
@@ -2772,6 +2950,11 @@ ${planForAI()}`;
     }
     if (ds.hf) { hFilter = ds.hf; renderHistory(); return; }
     if (ds.pv) { planView(ds.pv); return; }
+    if (ds.goal) { openGoal(ds.goal); return; }
+    if (ds.goaldone) { toggleGoal(ds.goaldone); return; }
+    if (ds.gtick) { const t = findTask(ds.gtick); if (t) tickWithGoals(t, ds.day, true); return; }
+    if (ds.gunlink) { const f = goalOpen && findGoal(goalOpen); if (f) linkGoal(f.key, f.g.id, ds.gunlink, false); return; }
+    if (ds.gpick) { const [key, gid] = ds.gpick.split('|'), f = findGoal(gid), t = pickFor && findTask(pickFor.id); if (f && t) { linkGoal(key, gid, t.id, !(f.g.links || []).includes(t.id)); renderGoalPick(); } return; }
     if (ds.pmonth) { plan.view = 'month'; plan.at = ds.pmonth === today().slice(0, 7) ? today() : ds.pmonth + '-01'; goalEdit = null; renderPlan(); scrollPlanTop(); return; }
     if (ds.time) { const t = findTask(ds.time); if (t) openQuick(ds.day, t, true); return; }
     if (ds.add) { openQuick(ds.add === 'selected' ? selDay : today()); return; }
@@ -2886,10 +3069,20 @@ ${planForAI()}`;
       case 'p-back': goBack(); break;
       case 'p-prev': planShift(-1); break;
       case 'p-next': planShift(1); break;
-      case 'p-goalset': case 'p-goaltext': startGoalEdit(); break;
+      case 'p-goaladd': startGoalEdit(); break;
       case 'p-goalcancel': goalEdit = null; renderPlan(); break;
       case 'p-goalsave': saveGoal(); break;
-      case 'p-goaldone': toggleGoal(); break;
+      case 'g-ok': closeGoal(); break;
+      case 'gp-done': closeGoalPick(); break;
+      case 'g-delete': {
+        const f = goalOpen && findGoal(goalOpen);
+        if (!f) break;
+        const copy = Object.assign({}, f.g, { links: (f.g.links || []).slice() }), at = (goalsMap()[f.key] || []).indexOf(f.g);
+        goalOpen = null; $('#goalsheet').classList.remove('on');
+        editGoals((G) => { G[f.key] = G[f.key].filter((x) => x.id !== copy.id); });
+        toast('Goal deleted', false, { label: 'Undo', fn: () => editGoals((G) => { const l = (G[f.key] || []).slice(); l.splice(Math.max(0, at), 0, copy); G[f.key] = l; }) });
+        break;
+      }
       case 'set-qx': $('#set-q').value = ''; filterSettings(); $('#set-q').focus(); break;
       case 'h-empty':
         if (emptyArmed > Date.now()) { S.trash = []; emptyArmed = 0; save(); renderHistory(); toast('History emptied'); }
@@ -2915,6 +3108,9 @@ ${planForAI()}`;
   $('#movesheet').addEventListener('click', (e) => { if (e.target.id === 'movesheet') closeMove(); });
   $('#quick').addEventListener('click', (e) => { if (e.target.id === 'quick') closeQuick(); });
   $('#rowmenu').addEventListener('click', (e) => { if (e.target.id === 'rowmenu') closeRowMenu(); });
+  $('#goalsheet').addEventListener('click', (e) => { if (e.target.id === 'goalsheet') closeGoal(); });
+  $('#goalpick').addEventListener('click', (e) => { if (e.target.id === 'goalpick') closeGoalPick(); });
+  $('#g-title').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); closeGoal(); } });
   $('#q-what').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); saveQuick(); } });
   $('#set-q').addEventListener('input', filterSettings);
   $('#q-what').addEventListener('input', () => linksSoon(quickLinks));
