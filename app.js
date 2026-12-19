@@ -690,10 +690,31 @@
 
   let perms = {};
   function readPerms() { try { perms = JSON.parse(N.permissions() || '{}'); } catch (e) { perms = {}; } return perms; }
+  // ---------- updates: the phone app looks on the website for a newer version ----------
+  const SITE = 'https://vivararealty.github.io/easy-ai-web/';
+  const GET_LINK = SITE + 'get/';
+  let update = null, updChecked = 0;
+  function appVersion() { try { return Number(N.appVersion ? N.appVersion() : 0) || 0; } catch (e) { return 0; } }
+  function checkUpdate() {
+    if (WEB || !appVersion() || Date.now() - updChecked < 3 * 3600e3) return;
+    updChecked = Date.now();
+    fetch(SITE + 'version.json?t=' + Date.now(), { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((v) => {
+      update = v && Number(v.code) > appVersion() ? { code: Number(v.code), name: String(v.name || ''), url: SITE + (v.apk || 'EasyAI.apk') } : null;
+      renderSetupCard();
+      if (cur === 'settings') renderSettings();
+    }).catch(() => { updChecked = 0; });
+  }
+  function startUpdate() {
+    if (!update) return;
+    openLink(update.url);
+    toast('Downloading. When it finishes, open the file and tap Install');
+  }
   function renderSetupCard() {
     readPerms();
     const missing = ['notifications', 'exactAlarm', 'fullScreen'].filter((k) => perms[k] === false);
-    $('#t-setup').innerHTML = missing.length ? `<div class="setup"><div><b>Let Easy AI ring you</b><span>${missing.length === 1 ? 'One setting needs' : missing.length + ' settings need'} turning on so alarms can ring.</span></div><button class="go" id="t-fix">Set up</button></div>` : '';
+    let later = 0; try { later = Number(localStorage.getItem('easyai-updlater')) || 0; } catch (e) { }
+    const upd = update && Date.now() > later ? `<div class="setup upd"><div><b>Easy AI ${esc(update.name)} is ready</b><span>Tap Update. When it has downloaded, open it and tap Install.</span></div><button class="go" id="t-update">Update</button><button class="updx" id="t-updlater" aria-label="Not now"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>` : '';
+    $('#t-setup').innerHTML = upd + (missing.length ? `<div class="setup"><div><b>Let Easy AI ring you</b><span>${missing.length === 1 ? 'One setting needs' : missing.length + ' settings need'} turning on so alarms can ring.</span></div><button class="go" id="t-fix">Set up</button></div>` : '');
   }
 
   // ---------- calendar ----------
@@ -1315,6 +1336,11 @@
         <button class="sr link" id="st-history"><div><div class="n">Deleted items</div><div class="d">Reminders, checklists and steps you deleted</div></div><span class="endbits">${nTrash ? `<span class="badge">${nTrash}</span>` : ''}${CHEV}</span></button>
         <div class="sr"><span class="n">Keep deleted items for</span><select class="pick" id="st-keep" aria-label="Keep deleted items for">${keepOpts}</select></div>
       </div></section>`;
+    const ver = appVersion();
+    const appSec = `<section class="sec"><h2>Phone app</h2><div class="box">
+        ${update ? `<div class="sr"><div><div class="n">Easy AI ${esc(update.name)} is ready</div><div class="d">You have 1.0.${ver}. Tap Update, then open the file and tap Install.</div></div><button class="btn" id="st-update">Update</button></div>` : ''}
+        <div class="sr"><div><div class="n">${WEB ? 'Easy AI on your Android phone' : 'Easy AI for Android'}</div><div class="d">${WEB ? 'Open this link on the phone to download the app' : 'Version 1.0.' + ver + (update ? '' : ', up to date')}</div></div><button class="btn ghost" id="st-getlink">${WEB ? 'Open link' : 'Share link'}</button></div>
+      </div><p class="note">Download link for any Android phone: ${esc(GET_LINK.replace(/^https:\/\//, ''))}</p></section>`;
     $('#set-body').innerHTML = `
       ${syncSection()}
       ${installSection()}
@@ -1356,6 +1382,7 @@
         <div class="sr"><div><div class="n">Your name</div><div class="d">Used in greetings</div></div><input class="tinput" id="st-name" value="${esc(s.name)}" placeholder="Name" maxlength="30" style="width:120px;color:var(--ink)" aria-label="Your name"></div>
       </div></section>
       ${permMissing ? '' : permHtml}
+      ${appSec}
       <p class="note" style="text-align:center">Easy AI keeps your tasks on this phone. Only what you say to the assistant is sent to Claude.</p>`;
     filterSettings();
   }
@@ -3065,6 +3092,9 @@ ${planForAI()}`;
       }
       case 'st-history': show('history'); break;
       case 't-planlink': openPlan('today', today()); break;
+      case 't-update': case 'st-update': startUpdate(); break;
+      case 't-updlater': try { localStorage.setItem('easyai-updlater', String(Date.now() + 3 * 864e5)); } catch (er) { } renderSetupCard(); break;
+      case 'st-getlink': if (WEB) openLink(GET_LINK); else shareText('Get Easy AI for Android: ' + GET_LINK, 'Easy AI'); break;
       case 'c-planlink': openPlan('calendar', selDay); break;
       case 'p-back': goBack(); break;
       case 'p-prev': planShift(-1); break;
@@ -3184,6 +3214,7 @@ ${planForAI()}`;
     back,
     onResume() {
       load();
+      checkUpdate();
       try { if (window.EasySync) EasySync.push(S); } catch (e) { }
       if (cur === 'today') renderToday();
       else if (cur === 'calendar') renderCalendar();
@@ -3258,6 +3289,7 @@ ${planForAI()}`;
 
   // ---------- start ----------
   load();
+  setTimeout(checkUpdate, 2500);
   try { N.setVoice(JSON.stringify(S.settings.voice)); } catch (e) { }
   applyTheme();
   if (window.EasySync) EasySync.onChange(syncRefresh);

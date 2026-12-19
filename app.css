@@ -715,3 +715,7 @@ html.dark .gsheet{background:#1b1c23}
 .gcard .gchk .ringwrap{border:0;border-radius:0;background:none}
 #g-items .step.done .stx{text-decoration:none;color:inherit}
 #g-items .step.done .gt{color:var(--faint);text-decoration:line-through}
+/* Update card on Today */
+.setup.upd{background:#fff}
+.setup .updx{flex:none;width:36px;height:36px;margin-right:-8px;border-radius:10px;display:grid;place-items:center;color:var(--mute)}
+html.dark .setup.upd{background:#1e2a3b}
