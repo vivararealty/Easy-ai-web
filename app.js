@@ -73,6 +73,7 @@
       if (MODELS.includes(S.settings.model)) MODEL = S.settings.model;
       S.onboarded = !!o.onboarded;
       purgeTrash();
+      dayGoalsToPriorities();
     } catch (e) { /* keep defaults */ }
   }
   const WEB = !!N.isWeb;
@@ -541,7 +542,7 @@
     if (cur === 'ring' || cur === 'incoming') return true;
     if (cur === 'talk') { leaveTalk(); return true; }
     if (cur === 'list' && !$('#l-menu').classList.contains('hide')) { listMenu(false); return true; }
-    if (cur === 'list' && $('#l-titleinput')) { $('#l-titleinput').blur(); return true; }
+    if (cur === 'list' && $('#l-titleinput')) $('#l-titleinput').blur(); // saves the name, then Back closes the card in the same step
     if (cur === 'plan' && goalEdit) { goalEdit = null; renderPlan(); return true; }
     if (cur === 'plan') { planBack(); return true; }
     if (cur === 'calendar' && calYear) { calYear = false; renderCalendar(); return true; }
@@ -638,10 +639,11 @@
 
   // starred reminders are the day's priorities: they go first
   const starFirst = (list) => list.filter((t) => t.star).concat(list.filter((t) => !t.star));
-  function rowsHtml(list, day, nextId) {
+  function rowsHtml(list, day, nextId, stars) {
     return starFirst(list).map((t) => {
       const done = isDone(t, day);
-      const meta = [];
+      const meta = [], helps_ = forGoals(t, day);
+      if (helps_) meta.push(`<span class="mi fg">For ${esc(helps_)}</span>`);
       const sc = stepCount(t, day);
       if (sc.total) meta.push(`<span class="mi">${ICON_LIST}${sc.done} of ${sc.total} done<span class="minibar"><i style="width:${Math.round(100 * sc.done / sc.total)}%"></i></span></span>`);
       const rl = !done && t.time ? remindLabel(t.remind) : '';
@@ -654,8 +656,8 @@
       return `<div class="row${done ? ' done' : ''}${t.id === nextId ? ' next' : ''}${t.star ? ' starred' : ''}">
         <button class="tm${t.time ? '' : ' any'}" data-time="${esc(t.id)}" data-day="${day}" aria-label="Change time for ${esc(t.title)}">${t.time ? esc(fmt12full(t.time)) : 'Any time'}</button>
         <button class="chk" data-done="${esc(t.id)}" data-day="${day}" aria-label="${done ? 'Mark not done' : 'Mark done'}: ${esc(t.title)}">${!done && sc.total ? `<span class="ringwrap">${ringSvg(sc.done, sc.total)}</span>` : `<span>${done ? ICON_CHECK : ''}</span>`}</button>
-        <button class="tibtn" data-edit="${esc(t.id)}" data-day="${day}" aria-label="Open ${esc(t.title)}${sc.total ? ', ' + sc.done + ' of ' + sc.total + ' steps done' : ''}"><span class="ti">${t.star ? ICON_STAR : ''}${esc(stripLinks(t.title) || hostOf(links[0] || '') || t.title)}${goalFlag(t, day)}</span>${meta.length ? `<span class="meta">${meta.join('<span aria-hidden="true">·</span>')}</span>` : ''}</button>
-        ${done ? '<span></span>' : `<button class="mv" data-move="${esc(t.id)}" data-day="${day}" aria-label="Move ${esc(t.title)} to the next day">${ICON_MOVE}</button>`}
+        <button class="tibtn" data-edit="${esc(t.id)}" data-day="${day}" aria-label="Open ${esc(t.title)}${sc.total ? ', ' + sc.done + ' of ' + sc.total + ' steps done' : ''}"><span class="ti">${t.star && !stars ? ICON_STAR : ''}${esc(stripLinks(t.title) || hostOf(links[0] || '') || t.title)}</span>${meta.length ? `<span class="meta">${meta.join('<span aria-hidden="true">·</span>')}</span>` : ''}</button>
+        ${stars ? `<button class="sbt${t.star ? ' on' : ''}" data-starit="${esc(t.id)}" aria-pressed="${!!t.star}" aria-label="${t.star ? 'Not a priority' : 'Make a priority'}: ${esc(t.title)}">${ICON_STAR}</button>` : done ? '<span></span>' : `<button class="mv" data-move="${esc(t.id)}" data-day="${day}" aria-label="Move ${esc(t.title)} to the next day">${ICON_MOVE}</button>`}
       </div>`;
     }).join('');
   }
@@ -834,7 +836,7 @@
     if (plan.view === 'day') {
       const who = a === td ? 'Today' : a === addDays(td, 1) ? 'Tomorrow' : a === addDays(td, -1) ? 'Yesterday' : DOW[p.getDay()];
       const full = p.getDate() + ' ' + MON[p.getMonth()] + yr;
-      return { title: who + "'s goal", sub: who === DOW[p.getDay()] ? full : DOW[p.getDay()] + ' ' + full };
+      return { title: who + "'s priorities", sub: who === DOW[p.getDay()] ? full : DOW[p.getDay()] + ' ' + full };
     }
     if (plan.view === 'week') {
       const s = weekStart(a), ts = weekStart(td);
@@ -849,7 +851,11 @@
   function planDayHtml() {
     const k = plan.at, list = focusFirst(tasksOn(k)), nx = k === today() ? nextTask(list, k) : null;
     if (!list.length) return focusIds ? '' : '<div class="empty">No reminders</div>';
-    return `<div class="box">${rowsHtml(list, k, nx && nx.id)}</div>`;
+    if (focusIds) return `<div class="box">${rowsHtml(list, k, nx && nx.id)}</div>`;
+    // what matters most, then the rest; the star at the end of a row moves it between the two
+    const top = list.filter((t) => t.star), rest = list.filter((t) => !t.star), part = (l) => `<div class="box">${rowsHtml(l, k, nx && nx.id, true)}</div>`;
+    return (top.length ? '<h2 class="bgh">Do first</h2>' + part(top) : k >= today() ? '<p class="pickp">What matters most? Tap its star.</p>' : '')
+      + (rest.length ? (top.length ? '<h2 class="bgh">Then</h2>' : '') + part(rest) : '');
   }
   /** The week on one screen: each day with its tasks, no times. Busy weeks show fewer per day, then "+2 more". */
   function planWeekHtml() {
@@ -892,6 +898,7 @@
     box.addEventListener('scroll', () => { monthTop = box.scrollTop; }, { passive: true });
   }
   /** The month as weeks with their dates. Tap a week to open it. */
+  const monthOpen = { mk: '', weeks: new Set() };
   function planMonthHtml() {
     const td = today(), mk = plan.at.slice(0, 7), first = mk + '-01', last = monthEnd(mk);
     const weeks = [];
@@ -905,13 +912,16 @@
       w.list = focusFirst(w.now ? all.filter((t) => !seen.get(t)).concat(all.filter((t) => seen.get(t))) : all);
       w.keep = focusIds ? all.filter((t) => focusIds.has(t.id)).length : 0; // a tapped goal's reminders are never behind "+2 more"
     });
-    const take = (w) => w.list.length; // every reminder shows: the month flows down the page
+    // each week shows its priorities and goal reminders; "Show all" opens the rest of that week
+    if (monthOpen.mk !== mk) { monthOpen.mk = mk; monthOpen.weeks.clear(); }
+    const matters = (t, w) => t.star || (t.repeat ? occList(w.s, w.e).some((o) => o.t === t && goalsOfTask(t, o.k).length) : goalsOfTask(t, t.date).length > 0);
     return '<div class="box wk" id="p-weeks">' + weeks.map((w, i) => {
       const now = w.now, past = w.e < td;
       const name = now ? 'This week' : i === weeks.length - 1 ? 'Last week' : WEEKN[i] + ' week';
-      const shown = w.list.slice(0, take(w)), more = w.list.length - shown.length;
+      const key = w.list.length > 3 ? w.list.filter((t) => matters(t, w)) : w.list, opened = monthOpen.weeks.has(w.w);
+      const shown = opened ? w.list : key, more = w.list.length - key.length;
       const body = shown.map((t) => { const d = w.done.get(t); return `<span class="wi${d ? ' done' : ''}${mut(t.id)}">${d ? ICON_CHECK : BULLET}${t.star ? ICON_STAR : ''}<span>${esc(stripLinks(t.title) || t.title)}</span>${goalFlag(t, t.repeat ? (w.s < t.date ? t.date : w.s) : t.date)}</span>`; }).join('');
-      return `<button class="mw${past ? ' past' : ''}${now ? ' now' : ''}" data-pweek="${now ? td : w.s}"><b>${name}<small>${esc(weekDates(w.s, w.e))}</small></b>${body || '<span class="mm">' + (past ? 'Nothing planned' : 'Free') + '</span>'}${more ? `<span class="mm">+${more} more</span>` : ''}</button>`;
+      return `<div class="mw${past ? ' past' : ''}${now ? ' now' : ''}"><button class="mwb" data-pweek="${now ? td : w.s}" aria-label="Open ${esc(name.toLowerCase())}, ${esc(weekDates(w.s, w.e))}"><b>${name}<small>${esc(weekDates(w.s, w.e))}</small></b>${body || (w.list.length ? '' : '<span class="mm">' + (past ? 'Nothing planned' : 'Free') + '</span>')}</button>${more ? `<button class="mall" data-mall="${w.w}" aria-expanded="${opened}">${opened ? 'Show less' : 'Show all ' + w.list.length}</button>` : ''}</div>`;
     }).join('') + '</div>';
   }
   // hold a month, tap more, then set one goal for all of them
@@ -1010,12 +1020,13 @@
     const f = pageGoals().find((x) => x.g.id === goalFilter);
     if (!f) goalFilter = null;
     focusRows = f ? goalAllItems(f.key, f.g) : [];
-    focusIds = focusRows.length ? goalReach(f.key, f.g, new Set()) : null; // a goal with nothing in it yet fades nothing, so reminders can be held to add them
+    focusIds = f ? goalReach(f.key, f.g, new Set()) : null;
   }
   const mut = (id) => (focusIds && !focusIds.has(id) ? ' mut' : '');
   const focusFirst = (list) => (focusIds ? list.filter((t) => !focusIds.has(t.id)) : list); // the goal's own are gathered at the top
   /** A tapped goal's reminders, all together in date order. */
   function focusHtml() {
+    if (!focusRows.length) return '<div class="box fbox fnone">No reminders yet</div>';
     const td = today(), wk = plan.view === 'day' || plan.view === 'week', ws = weekStart(plan.at);
     const label = (k) => { const p = parse(k); return k === td ? 'Today' : wk && weekStart(k) === ws ? DOW[p.getDay()].slice(0, 3) : p.getDate() + ' ' + MON3(p.getMonth()); };
     const list = (rows, label) => rows.map(({ t, k, rep, n, d }, at) => {
@@ -1056,7 +1067,7 @@
     return weeks;
   }
   // all goals at a glance: the big ones with the smaller ones that feed them underneath
-  const TYPES = [['d', 'Day'], ['w', 'Week'], ['m', 'Month'], ['y', 'Year']];
+  const TYPES = [['w', 'Week'], ['m', 'Month'], ['y', 'Year']];
   const ICON_CHAIN = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4.5 4.5 0 006.4 0l3-3a4.5 4.5 0 00-6.4-6.4l-1 1M14 10a4.5 4.5 0 00-6.4 0l-3 3a4.5 4.5 0 006.4 6.4l1-1"/></svg>';
   const ICON_ADD = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
   let goalParent = null; // the goal whose + was tapped
@@ -1097,25 +1108,24 @@
       ${ups.length ? `<div class="ups"><small class="upl">Helps achieve</small>${upRows(ups, (id) => goalUp.has(id), 'data-gnewup')}</div>` : ''}
       <div class="gacts"><button id="p-goalcancel">Cancel</button><button class="gsave" id="p-goalsave">Save goal</button></div></div></div>`;
   }
+  /** Every goal on one page: this week's, this month's, this year's. Each says which bigger goal it is for. */
   function allGoalsHtml() {
     const td = today(), every = [];
-    Object.entries(goalsMap()).forEach(([key, list]) => list.forEach((g) => every.push({ key, g })));
-    if (!every.length) return '<div class="empty">Your goals will show here, from the year down to today.</div>';
-    const over = (x) => goalPeriod(x.key)[1] < td;
-    const live = (x) => !over(x) || smallerGoals(x.key, x.g.id).some(live);
-    const row = (x, deep) => {
-      const c = goalCount(x.key, x.g), done = goalIsDone(x.key, x.g), id = esc(x.g.id), name = esc(x.g.t);
-      const box = done || !c.total ? `<span>${done ? ICON_CHECK : ''}</span>` : `<span class="ringwrap">${ringSvg(c.done, c.total)}</span>`;
-      const tick = c.total ? `data-goal="${id}" aria-label="Open goal: ${name}"` : `data-goaldone="${id}" role="checkbox" aria-checked="${done}" aria-label="Goal reached: ${name}"`;
-      return `<div class="ag${x.key[0] === 'y' ? ' agtop' : ''}${done ? ' done' : ''}${over(x) ? ' past' : ''}" style="--deep:${deep}"><button class="chk" ${tick}>${box}</button>
-        <button class="tibtn" data-goal="${id}" aria-label="Open ${KIND[x.key[0]].toLowerCase()}: ${name}"><span class="agn"><span class="ti">${name}</span>${goalTag(x.key, true)}</span><span class="meta">${esc(goalKeyLabel(x.key))}${c.total ? ` · ${c.done} of ${c.total} done` : ''}</span></button>
-        ${x.key[0] === 'y' ? '' : `<button class="agi" data-glink="${id}" aria-label="Connect ${KIND[x.key[0]].toLowerCase()} ${name} to a bigger goal">${ICON_CHAIN}</button>`}${x.key[0] === 'd' || over(x) ? '<span></span>' : `<button class="agi" data-gaddto="${id}" aria-label="Add a smaller goal to ${name}">${ICON_ADD}</button>`}</div>`
-        + smallerGoals(x.key, x.g.id).sort((a, b) => goalRank(b.key) - goalRank(a.key) || a.key.localeCompare(b.key)).map((y) => row(y, deep + 1)).join('');
+    Object.entries(goalsMap()).forEach(([key, list]) => { if (key[0] !== 'd') list.forEach((g) => every.push({ key, g })); });
+    if (!every.length) return '<div class="empty">Your goals for the week, month and year will show here.</div>';
+    const soon = (x) => goalPeriod(x.key)[0] > td, over = (x) => goalPeriod(x.key)[1] < td;
+    const row = (x, i, when) => {
+      const c = goalCount(x.key, x.g), done = goalIsDone(x.key, x.g), id = esc(x.g.id), name = esc(x.g.t), up = topNames([x.g]);
+      const right = c.total && !done ? `<button class="chk" data-goal="${id}" aria-label="Open goal: ${name}"><span class="ringwrap">${ringSvg(c.done, c.total)}</span></button>`
+        : `<button class="chk" ${c.total ? `data-goal="${id}" aria-label="Open goal: ${name}"` : `data-goaldone="${id}" role="checkbox" aria-checked="${done}" aria-label="Goal reached: ${name}"`}><span>${done ? ICON_CHECK : ''}</span></button>`;
+      const meta = [when || x.key[0] === 's' ? esc(goalKeyLabel(x.key)) : '', up ? 'For ' + esc(up) : '', c.total ? `${c.done} of ${c.total} done` : ''].filter(Boolean).join(' · ');
+      return `<div class="gl${done ? ' done' : ''}"><button class="tibtn" data-goal="${id}" aria-label="Open ${KIND[x.key[0]].toLowerCase()}: ${name}"><i class="gno">${i + 1}</i><span><span class="ti">${name}</span>${meta ? `<span class="meta">${meta}</span>` : ''}</span></button>${right}</div>`;
     };
-    const tops = every.filter((x) => !(x.g.up || []).some((id) => { const p = findGoal(id); return p && goalRank(p.key) > goalRank(x.key); }))
-      .sort((a, b) => goalRank(b.key) - goalRank(a.key) || a.key.localeCompare(b.key));
-    const now = tops.filter(live), old = tops.filter((x) => !live(x)).reverse();
-    return now.map((x) => `<div class="box agbox">${row(x, 0)}</div>`).join('') + (old.length ? `<h2 class="agold">Past</h2><div class="box agbox">${old.map((x) => row(x, 0)).join('')}</div>` : '');
+    const part = (title, list, when) => (list.length ? `<h2 class="bgh">${title}</h2><div class="box glb${title === 'Past' ? ' old' : ''}">${list.map((x, i) => row(x, i, when)).join('')}</div>` : '');
+    const now = every.filter((x) => !soon(x) && !over(x)), of = (re) => now.filter((x) => re.test(x.key)).sort(bigFirst);
+    return part('This week', of(/^w/)) + part('This month', of(/^m/)) + part('This year', of(/^[ys]/))
+      + part('Coming up', every.filter(soon).sort((a, b) => goalPeriod(a.key)[0].localeCompare(goalPeriod(b.key)[0]) || goalRank(a.key) - goalRank(b.key)), true)
+      + part('Past', every.filter(over).sort((a, b) => goalPeriod(b.key)[1].localeCompare(goalPeriod(a.key)[1])), true);
   }
   // ---------- vision board: a hidden view, one more swipe left from All goals ----------
   // The year's goals as a photo collage, each with its title and a bar showing how far along it is.
@@ -1457,7 +1467,7 @@
     $$('[data-pv]').forEach((b) => { const on = b.dataset.pv === plan.view; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
     $('#p-title').textContent = h.title;
     $('#p-sub').textContent = h.sub;
-    $('#p-goal').innerHTML = vb ? '' : all ? allFormHtml() : goalsHtml(h);
+    $('#p-goal').innerHTML = vb || plan.view === 'day' ? '' : all ? allFormHtml() : goalsHtml(h);
     $('#p-body').classList.toggle('vb', vb);
     const oldStage = $('#vb-stage'), keepL = oldStage ? oldStage.scrollLeft : 0, keepT = oldStage ? oldStage.scrollTop : 0;
     $('#p-body').innerHTML = vb ? visionHtml() : all ? allGoalsHtml() : plan.view === 'day' ? planDayHtml() : plan.view === 'week' ? planWeekHtml() : plan.view === 'month' ? planMonthHtml() : planYearHtml();
@@ -1627,7 +1637,7 @@
     Object.entries(goalsMap()).forEach(([key, list]) => list.forEach((g) => { if (goalIsDone(key, g)) s.add(g.id); }));
     return s;
   }
-  const helps = (g) => { const u = (g.up || []).map(findGoal).filter(Boolean); return u.length ? `<span class="ghelp">Helps: ${u.map((x) => esc(x.g.t)).join(', ')}</span>` : ''; };
+  const helps = (g) => { const up = topNames([g]); return up ? `<span class="ghelp">For ${esc(up)}</span>` : ''; };
   const ICON_PEN = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg>';
   /** Every reminder for a goal, its own and those of the smaller goals that feed it; a repeating one shows once. */
   function goalAllItems(key, g) {
@@ -1670,13 +1680,13 @@
       if (goalEdit === key + '|' + g.id) { out += goalFormHtml(key, g); return; }
       const c = goalCount(key, g), done = goalIsDone(key, g);
       const meta = c.total
-        ? `<span class="meta"><span class="mi">${ICON_LIST}${c.done} of ${c.total} done<span class="minibar"><i style="width:${Math.round(100 * c.done / c.total)}%"></i></span></span></span>`
-        : '<span class="ghint">Hold a reminder to add it</span>';
+        ? `<span class="meta"><span class="mi">${ICON_LIST}${c.done} of ${c.total} done</span></span>`
+        : `<span class="ghint">${plan.view === 'week' ? 'Hold a reminder to add it' : 'Add reminders from Day or Week'}</span>`;
       const right = c.total
         ? `<button class="gchk" data-goal="${esc(g.id)}" aria-label="Open goal: ${c.done} of ${c.total} done"><span class="ringwrap">${done ? `<span class="gdone">${ICON_CHECK}</span>` : ringSvg(c.done, c.total)}</span></button>`
         : `<button class="gchk" data-goaldone="${esc(g.id)}" role="checkbox" aria-checked="${done}" aria-label="Goal reached"><span>${done ? ICON_CHECK : ''}</span></button>`;
       const on = goalFilter === g.id;
-      out += `<div class="gcard${done ? ' done' : ''}${on ? ' on' : goalFilter ? ' mut' : ''}${goalMenu === g.id ? ' menu' : ''}"><button class="gtext" data-gfocus="${esc(g.id)}" aria-pressed="${on}" aria-label="Highlight the reminders for: ${esc(g.t)}"><span class="gname"><span class="gico">${ICON_FLAG}</span>${esc(g.t)} <i class="gfor">(${esc(goalKeyLabel(key))})</i></span>${meta}${helps(g)}</button><button class="gdots" data-gdots="${esc(g.id)}" aria-label="More for ${esc(g.t)}" aria-haspopup="true" aria-expanded="${goalMenu === g.id}">${ICON_DOTS}</button>${right}${goalMenu === g.id ? `<div class="gpop" role="menu"><button role="menuitem" data-goal="${esc(g.id)}">Open goal</button><button role="menuitem" data-gedit="${esc(g.id)}">Edit</button></div>` : ''}</div>`;
+      out += `<div class="gcard${done ? ' done' : ''}${on ? ' on' : goalFilter ? ' mut' : ''}${goalMenu === g.id ? ' menu' : ''}"><button class="gtext" data-gfocus="${esc(g.id)}" aria-pressed="${on}" aria-label="Highlight the reminders for: ${esc(g.t)}"><span class="gname">${esc(g.t)} <i class="gfor">(${esc(goalKeyLabel(key))})</i></span>${meta}${helps(g)}</button><button class="gdots" data-gdots="${esc(g.id)}" aria-label="More for ${esc(g.t)}" aria-haspopup="true" aria-expanded="${goalMenu === g.id}">${ICON_DOTS}</button>${right}${goalMenu === g.id ? `<div class="gpop" role="menu"><button role="menuitem" data-goal="${esc(g.id)}">Open goal</button><button role="menuitem" data-gedit="${esc(g.id)}">Edit</button></div>` : ''}</div>`;
     });
     if (goalEdit === own + '|new') out += goalFormHtml(own, null);
     else if (goalPeriod(own)[1] >= today()) out += `<button class="gset${list.length ? ' slim' : ''}" id="p-goaladd">${list.length ? '+ Add another goal' : '+ Add a goal'}</button>`;
@@ -1692,7 +1702,19 @@
     }));
     return out.sort((x, y) => goalRank(x.key) - goalRank(y.key));
   }
-  const goalFlag = (t, k) => (goalsOfTask(t, k).length ? `<span class="gflag" title="Counts toward a goal">${ICON_FLAG}</span>` : '');
+  const goalFlag = (t, k) => (goalsOfTask(t, k).length ? `<span class="gflag" title="Helps a goal">${ICON_FLAG}</span>` : '');
+  /** The biggest goals above these ones, by name: "Container shop". Nothing for a goal with nothing above it. */
+  function topNames(goals) {
+    const top = new Map();
+    goals.forEach((g) => goalsAbove(g).forEach((p, id) => { if (!goalsAbove(p.g).size) top.set(id, p.g.t); }));
+    return [...top.values()].join(', ');
+  }
+  /** What a reminder is for, in words: the biggest goal it helps. */
+  function forGoals(t, k) {
+    const names = new Set();
+    goalsOfTask(t, k).forEach((x) => (topNames([x.g]) || x.g.t).split('\n').forEach((n) => names.add(n)));
+    return [...names].join(', ');
+  }
 
   // small goals feed bigger ones: g.up holds the ids of the bigger goals this one helps
   const goalRank = (key) => 'dwmsy'.indexOf(key[0]);
@@ -1725,9 +1747,27 @@
     Object.entries(goalsMap()).forEach(([k2, list]) => { if (goalRank(k2) < goalRank(key)) list.forEach((g) => { if ((g.up || []).includes(id)) out.push({ key: k2, g }); }); });
     return out.sort((x, y) => goalPeriod(x.key)[0].localeCompare(goalPeriod(y.key)[0]));
   }
-  const KIND = { d: 'Day goal', w: 'Week goal', m: 'Month goal', s: 'Multi-month goal', y: 'Year goal' };
+  const KIND = { d: 'Daily goal', w: 'Weekly goal', m: 'Monthly goal', s: 'Multi-month goal', y: 'Yearly goal' };
   const goalTag = (key, short) => `<i class="gtag k${key[0]}">${short ? (key[0] === 's' ? 'Months' : KIND[key[0]].split(' ')[0]) : KIND[key[0]]}</i>`;
-  const upRows = (list, on, attr) => list.map(({ key, g }) => `<button type="button" class="uprow" ${attr}="${esc(g.id)}" role="checkbox" aria-checked="${on(g.id)}"><span class="sbox">${ICON_CHECK}</span><span class="upt">${esc(g.t)}<small>${esc(goalKeyLabel(key))}</small></span>${goalTag(key)}</button>`).join('');
+  const bigFirst = (a, b) => goalRank(b.key) - goalRank(a.key) || a.key.localeCompare(b.key);
+  /** Every bigger goal above this one. */
+  function goalsAbove(g, seen) {
+    seen = seen || new Map();
+    (g.up || []).forEach((id) => { const p = findGoal(id); if (p && !seen.has(id)) { seen.set(id, p); goalsAbove(p.g, seen); } });
+    return seen;
+  }
+  /** Goals to choose from: this week's, then the month's, then the year's. */
+  function pickTree(list, on, attr, val) {
+    const td = today(), kind = (x) => (x.key[0] === 's' ? 'y' : x.key[0]);
+    return '<div class="ptree">' + ['w', 'm', 'y'].map((k) => {
+      const part = list.filter((x) => kind(x) === k);
+      return part.length ? `<b class="ttl">${{ w: 'Weekly', m: 'Monthly', y: 'Yearly' }[k]} goal${part.length > 1 ? 's' : ''}</b>` + part.map(({ key, g }, i) => {
+        const now = key[0] !== 's' && inGoal(key, td);
+        return `<button type="button" class="uprow" ${attr}="${esc(val ? val(part[i]) : g.id)}" data-gid="${esc(g.id)}" role="checkbox" aria-checked="${!!on(g.id)}"><span class="sbox">${ICON_CHECK}</span><span class="upt">${esc(g.t)}</span>${now ? '' : `<small>${esc(goalKeyLabel(key))}</small>`}</button>`;
+      }).join('') : '';
+    }).join('') + '</div>';
+  }
+  const upRows = (list, on, attr) => pickTree(list, on, attr);
   function sayReached(before) {
     const r = [...doneGoalIds()].filter((id) => !before.has(id)).map(findGoal).filter(Boolean).sort((x, y) => goalRank(y.key) - goalRank(x.key));
     return r[0] || null;
@@ -1823,7 +1863,7 @@
   let pickFor = null;
   function goalsForDay(k) {
     const out = [];
-    ['d:' + k, 'w:' + weekStart(k), 'm:' + k.slice(0, 7), 'y:' + k.slice(0, 4)].forEach((key) => (goalsMap()[key] || []).forEach((g) => out.push({ key, g })));
+    ['w:' + weekStart(k), 'm:' + k.slice(0, 7), 'y:' + k.slice(0, 4)].forEach((key) => (goalsMap()[key] || []).forEach((g) => out.push({ key, g })));
     spanGoals(k.slice(0, 7)).forEach((x) => out.push(x));
     return out.sort((x, y) => goalRank(x.key) - goalRank(y.key));
   }
@@ -1860,10 +1900,8 @@
     const t = pickFor && findTask(pickFor.id);
     if (!t) return;
     $('#gp-title').textContent = 'Add “' + t.title + '” to…';
-    $('#gp-list').innerHTML = goalsForDay(pickFor.day).map(({ key, g }) => {
-      const on = (g.links || []).includes(t.id);
-      return `<button type="button" class="gprow" data-gpick="${esc(key)}|${esc(g.id)}" role="checkbox" aria-checked="${on}"><span class="sbox${on ? ' on' : ''}">${on ? ICON_CHECK : ''}</span><span class="gptx"><b>${esc(g.t)}</b><small>${esc(goalKeyLabel(key))}</small></span></button>`;
-    }).join('');
+    const choices = goalsForDay(pickFor.day), linked = new Set(choices.filter((x) => (x.g.links || []).includes(t.id)).map((x) => x.g.id));
+    $('#gp-list').innerHTML = pickTree(choices, (id) => linked.has(id), 'data-gpick', (x) => x.key + '|' + x.g.id);
   }
   function closeGoalPick() { $('#goalpick').classList.remove('on'); pickFor = null; }
 
@@ -2598,11 +2636,9 @@
       ok.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
       ok.addEventListener('click', () => { input.blur(); goBack(); });
       input.after(pill); pill.after(ok);
-      let saving = false;
       const save_ = () => {
-        if (saving) return; saving = true;
-        const v = input.value.trim();
-        if (v && v !== t.title) { snapshot(); updateTask(t, { title: v }); commit('Renamed', true); }
+        const v = input.value.trim(), now = findTask(t.id);
+        if (now && v && v !== now.title) { snapshot(); updateTask(now, { title: v }); commit('Renamed', true); }
       };
       input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); input.blur(); } });
       input.addEventListener('input', () => linksSoon(renderLinks));
@@ -2642,10 +2678,10 @@
       </div>`;
     }).join('') : '';
     $('#l-hint').classList.toggle('hide', !c.total);
-    $('#l-goals').innerHTML = goalsOfTask(t, day).map(({ key, g }) => {
-      const gc = goalCount(key, g);
-      return `<button type="button" class="lgoal" data-goal="${esc(g.id)}" aria-label="Counts toward your goal ${esc(g.t)}, ${gc.done} of ${gc.total} done">${ICON_FLAG}<span class="lgt"><b>${esc(g.t)}</b><span class="gkbar"><span style="width:${gc.total ? Math.round(100 * gc.done / gc.total) : 0}%"></span></span></span><i>${gc.done} of ${gc.total}</i></button>`;
-    }).join('');
+    // what it is for, in one quiet line; tap a name to open that goal
+    const gl = new Map();
+    goalsOfTask(t, day).forEach((x) => { gl.set(x.g.id, x.g); goalsAbove(x.g).forEach((p, id) => { if (!goalsAbove(p.g).size) gl.set(id, p.g); }); });
+    $('#l-goals').innerHTML = gl.size ? `<div class="lgp">For ${[...gl.values()].map((g) => `<button type="button" class="lgn" data-goal="${esc(g.id)}" aria-label="Open the goal this is for: ${esc(g.t)}">${esc(g.t)}</button>`).join('<span class="lgsep" aria-hidden="true">·</span>')}</div>` : '';
     renderLinks();
     $('#l-delete').innerHTML = ICON_TRASH.replace('width="16" height="16"', 'width="22" height="22"');
     $('#l-delete').setAttribute('aria-label', t.repeat ? 'Delete, choose this day or every repeat' : 'Delete this reminder');
@@ -2819,7 +2855,29 @@
     toastTimer = setTimeout(() => $('#toast').classList.remove('on'), 3500);
   }
 
+  /** Days used to have goals; now they have priorities. A daily goal for today or later becomes a starred reminder
+      (or stars the reminders it held), and what it helped is kept. Older ones stay as they are, out of sight.
+      Gives the same result every time, so it isn't saved here: it goes out with the next real change. */
+  function dayGoalsToPriorities() {
+    const G = goalsMap(), td = today();
+    const keys = Object.keys(G).filter((k) => k[0] === 'd' && k.slice(2) >= td && G[k].length);
+    if (!keys.length) return;
+    keys.forEach((key) => {
+      const k = key.slice(2);
+      G[key].forEach((g) => {
+        let ts = (g.links || []).map(findTask).filter(Boolean);
+        if (ts.length) ts.forEach((t) => { t.star = true; });
+        else if (!findTask('p' + g.id)) {
+          const t = { id: 'p' + g.id, title: g.t, date: k, time: null, remind: null, repeat: null, notes: '', done: !!g.done, doneDates: [], skipDates: [], star: true, created: 1 };
+          S.tasks.push(t); ts = [t];
+        }
+        (g.up || []).forEach((id) => { const f = findGoal(id); if (f) f.g.links = [...new Set((f.g.links || []).concat(ts.map((t) => t.id)))]; });
+      });
+      delete G[key];
+    });
+  }
   function renderAll() {
+    dayGoalsToPriorities();
     if (cur === 'today') renderToday();
     if (cur === 'calendar') renderCalendar();
     if (cur === 'list') renderList();
@@ -3726,8 +3784,10 @@ ${planForAI()}`;
     if (ds.gaddto) { startAllGoal(ds.gaddto); return; }
     if (ds.glink) { openConnect(ds.glink); return; }
     if (ds.gconnect) { const f = pickFor && findGoal(pickFor.gid), up = ds.gconnect; if (f) { editGoals((G) => { const g = G[f.key].find((x) => x.id === f.g.id); g.up = g.up.includes(up) ? g.up.filter((x) => x !== up) : g.up.concat(up); }); renderGoalPick(); } return; }
+    if (ds.mall) { if (monthOpen.weeks.has(ds.mall)) monthOpen.weeks.delete(ds.mall); else monthOpen.weeks.add(ds.mall); renderPlan(); return; }
+    if (ds.starit) { const t = findTask(ds.starit); if (t) { snapshot(); if (t.star) delete t.star; else t.star = true; save(); renderAll(); } return; }
     if (ds.gdots) { goalMenu = goalMenu === ds.gdots ? null : ds.gdots; renderPlan(); return; }
-    if (ds.spanup) { const on = !spanUp.has(ds.spanup); if (on) spanUp.add(ds.spanup); else spanUp.delete(ds.spanup); el.setAttribute('aria-checked', on); return; }
+    if (ds.spanup) { const on = !spanUp.has(ds.spanup); if (on) spanUp.add(ds.spanup); else spanUp.delete(ds.spanup); renderSpan(); return; }
     if (ds.gvb) { const f = findGoal(ds.gvb); if (f) setVision(ds.gvb, !f.g.vb); return; }
     if (ds.gfocus) { goalMenu = null; goalFilter = goalFilter === ds.gfocus ? null : ds.gfocus; goalEdit = null; renderPlan(); return; }
     if (ds.gedit) {
@@ -3739,7 +3799,7 @@ ${planForAI()}`;
       if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
       return;
     }
-    if (ds.gnewup) { const on = !goalUp.has(ds.gnewup); if (on) goalUp.add(ds.gnewup); else goalUp.delete(ds.gnewup); el.setAttribute('aria-checked', on); return; }
+    if (ds.gnewup) { const on = !goalUp.has(ds.gnewup); if (on) goalUp.add(ds.gnewup); else goalUp.delete(ds.gnewup); const box = el.closest('.ups'); if (box) box.innerHTML = '<small class="upl">Helps achieve</small>' + upRows(biggerGoals(goalEdit.split('|')[0]), (id) => goalUp.has(id), 'data-gnewup'); return; }
     if (ds.gup) { const f = goalOpen && findGoal(goalOpen); if (f) editGoals((G) => { const g = G[f.key].find((x) => x.id === f.g.id); g.up = g.up.includes(ds.gup) ? g.up.filter((x) => x !== ds.gup) : g.up.concat(ds.gup); }); return; }
     if (ds.gkidout) { const f = findGoal(ds.gkidout), id = goalOpen; if (f && id) editGoals((G) => { const g = G[f.key].find((x) => x.id === f.g.id); g.up = g.up.filter((x) => x !== id); }); return; }
     if (ds.pyear) { planStep(); plan.at = ds.pyear === today().slice(0, 4) ? today() : ds.pyear + '-01-01'; goalEdit = null; renderPlan(); scrollPlanTop(); return; }

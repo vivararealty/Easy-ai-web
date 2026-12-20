@@ -793,12 +793,12 @@ html.dark .gkbtn{border-color:#38506e}
 .wi>svg.star,.mi2 .star{fill:#e0a526;stroke:none;flex:none;width:14px;height:14px;margin-right:5px}
 .wi.done{color:var(--faint)}
 .wm,.mm{display:block;font-size:14px;line-height:25px;color:var(--mute);text-align:left}
-.now .wn,.mw.now>b{color:var(--blue)}
+.now .wn,.mw.now .mwb>b{color:var(--blue)}
 .wd.now,.mw.now{background:var(--tint);box-shadow:-40px 0 0 var(--tint),40px 0 0 var(--tint)}
-.wd.past .wn,.wd.past .wi,.wd.past .wm,.mw.past>b,.mw.past .mm{color:var(--faint)}
+.wd.past .wn,.wd.past .wi,.wd.past .wm,.mw.past .mwb>b,.mw.past .mm{color:var(--faint)}
 .wd.past .gflag,.wd.past .star{filter:grayscale(1);opacity:.6}
 .mw{display:block;width:100%;text-align:left;padding:12px 0;border-bottom:1px solid var(--divider);color:var(--ink)}
-.mw>b{display:block;font-size:16px;font-weight:800;margin-bottom:2px}
+.mwb>b{display:block;font-size:16px;font-weight:800;margin-bottom:2px}
 .mi2{display:block;font-size:15px;font-weight:600;line-height:25px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pastday .row{opacity:.6}
 .ytile.past b,.ytile.past span{color:var(--faint)}
@@ -839,9 +839,9 @@ html.dark .gkbtn{border-color:#38506e}
 .wd.past .ti{color:var(--faint)}.wd.past .chk{opacity:.5}
 .wn,.wd.now .wn{font-size:15px}
 /* month: dates beside each week, its own scroll that opens at this week */
-.mw>b{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
-.mw>b small{font-size:13px;font-weight:600;color:var(--mute)}
-.mw.past>b small{color:var(--faint)}
+.mwb>b{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.mwb>b small{font-size:13px;font-weight:600;color:var(--mute)}
+.mw.past .mwb>b small{color:var(--faint)}
 .box.wk.roll{overflow-y:auto;overflow-x:hidden;scrollbar-width:none}
 .box.wk.roll::-webkit-scrollbar{display:none}
 /* all goals */
@@ -1066,3 +1066,71 @@ html.dark .gpop{background:#22242c}html.dark #spansheet .rmcard{background:#1b1c
 /* with a goal tapped, only that goal and its reminders stay visible */
 .rest{opacity:.07;transition:opacity .15s}
 #p-goal.focus .gcard:not(.on):not(.menu),#p-goal.focus .gset{opacity:.1}
+.mwb{display:block;width:100%;text-align:left;color:inherit}
+.mall{min-height:40px;font-size:14px;font-weight:700;color:var(--blue);text-align:left}
+.mw.past .mall{color:var(--mute)}
+.fnone{padding:16px;text-align:center;font-size:15px;color:var(--mute)}
+#p-body .box.fnone{padding:18px 16px}
+/* goals on a reminder card: one tiny line */
+#l-goals{flex-direction:row;flex-wrap:wrap;align-items:center;gap:0 5px}
+#l-goals:not(:empty){margin:-6px 0 2px}
+.lgico{display:inline-flex;color:var(--faint)}.lgico svg{width:11px;height:11px}
+.lgn{max-width:100%;min-height:28px;font-size:12px;font-weight:500;color:var(--faint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lgsep{font-size:12px;color:var(--faint)}
+.gfn{font-style:normal;font-size:11px;font-weight:700;margin-left:2px;color:var(--blue)}
+.wd.past .gfn,.mw.past .gfn{color:var(--faint)}
+/* goals as a tree: thin lines join each goal to the bigger one above it */
+.ptree,.uprow,.ag{position:relative}
+.uprow{padding:0 0 0 calc(var(--deep,0)*26px);min-height:44px;gap:10px}
+.uprow .upt{font-size:15px}
+.tl{position:absolute;top:0;bottom:0;left:calc(var(--at)*26px + 10px);width:0;border-left:1.5px solid #b9cbe2;pointer-events:none}
+.tl.el{bottom:50%;width:12px;border-bottom:1.5px solid #b9cbe2;border-bottom-left-radius:7px}
+html.dark .tl{border-color:#38506e}
+.uprow.auto .sbox{background:var(--tint);border-color:#8fb3dc}
+.uprow.auto .sbox svg{visibility:visible;stroke:var(--blue)}
+.ag{padding-left:calc(var(--deep)*26px);border-bottom:0;min-height:54px}
+.ag .tl{left:calc(var(--at)*26px + 16px)}
+.ag .tl.el{width:14px}
+.ag .meta{display:flex;align-items:center;gap:6px;flex-wrap:nowrap}
+.agm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ag .gtag{font-size:11px;line-height:17px;padding:0 7px}
+.ghelp{font-size:12px;font-weight:500;color:var(--faint)}
+#l-goals{flex-direction:column;align-items:stretch;gap:0}
+.lgp{display:flex;flex-wrap:wrap;align-items:center;gap:0 5px;min-width:0}
+#goalpick .ptree .uprow{padding:0 12px 0 calc(12px + var(--deep,0)*26px)!important;min-height:44px!important}
+#goalpick .ptree .tl{left:calc(var(--at)*26px + 22px)}
+.ttl{position:relative;padding:10px 0 0 calc(var(--deep,0)*26px)}
+.ttl b{display:block;font-size:14px;line-height:20px;font-weight:800;color:var(--blue)}
+.agbox .ttl .tl{left:calc(var(--at)*26px + 16px)}
+.agbox .ttl b{padding-left:5px}
+#goalpick .ttl{padding:6px 0 0 calc(var(--deep,0)*26px)}
+#goalpick .ttl b{padding-left:12px}
+#goalpick .ttl .tl{left:calc(var(--at)*26px + 22px)}
+#goalpick .rmcard{display:flex;flex-direction:column;max-height:calc(100% - 24px);overflow:hidden}
+#goalpick .rmcard>*{flex:none}
+#goalpick #gp-list{flex:0 1 auto;min-height:0;max-height:none;overflow-y:auto;overscroll-behavior:contain}
+.gcard.done .gchk span{border-radius:7px}
+.gno{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;background:var(--tint);color:var(--blue);font-style:normal;font-size:13px;font-weight:800;flex:none}
+.bgh{margin:20px 4px 8px;font-size:17px;font-weight:800;color:var(--ink)}
+#p-body>.bgh:first-child{margin-top:4px}
+.gl{display:grid;grid-template-columns:minmax(0,1fr) 44px;align-items:center;min-height:58px;border-bottom:1px solid var(--divider)}
+.gl:last-child{border-bottom:0}
+.gl .tibtn{display:flex;align-items:center;gap:12px;min-height:56px;text-align:left}
+.gl .ti,.gl .meta{display:block}
+.gl.done .ti{color:var(--faint);text-decoration:line-through}
+.glb.old{opacity:.55}
+.ptree .ttl{display:block;padding:8px 0 0;font-size:14px;line-height:22px;font-weight:800;color:var(--blue)}
+#goalpick .ptree .ttl{padding-left:12px}
+#goalpick .ptree .uprow{padding-left:12px!important}
+.sbt{width:44px;height:44px;display:flex;align-items:center;justify-content:center}
+.sbt .star{width:22px;height:22px;margin:0;fill:none;stroke:var(--mute);stroke-width:1.8;stroke-linejoin:round}
+.sbt.on .star{fill:var(--blue);stroke:var(--blue)}
+.pickp{margin:2px 4px 12px;font-size:15px;font-weight:600;color:var(--mute)}
+.lgp{font-size:12px;color:var(--faint)}
+#s-plan .row:has(>.sbt){grid-template-columns:68px 32px minmax(0,1fr) 44px}
+#s-plan .row>.sbt{display:flex}
+.gl .tibtn{flex-direction:row;align-items:center;justify-content:flex-start}
+.gl .chk{width:44px;justify-self:end}
+.sbt.on .star{fill:#e0a526;stroke:#e0a526}
+#s-plan .bgh{margin-left:16px}
+#p-body .pickp{margin-left:16px}
