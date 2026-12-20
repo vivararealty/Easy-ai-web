@@ -966,3 +966,22 @@ html.dark #vbm-text{background:var(--d2);color:var(--dt)}
   #vbprint .vbp{height:296mm;transform:none!important;position:relative!important;box-shadow:none!important;border-radius:0!important}
   #vbprint .vbp-add{display:none!important}
 }
+/* a goal opened up in Your plan: every reminder for it, then Open goal and Edit */
+.gitems{grid-column:1/-1;display:flex;flex-direction:column;margin-top:2px;padding-top:4px;border-top:1px solid var(--divider)}
+.gitem{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:6px 0;text-align:left;border-bottom:1px solid var(--line)}
+.gitem:last-child{border-bottom:0}
+.gitem .sbox{flex:none}
+.gitem.done .sbox{background:var(--blue);border-color:var(--blue)}
+.gitem.rep .sbox{border-style:dashed;border-color:var(--faint)}
+.gitem.rep.done .sbox{border-style:solid;border-color:var(--blue)}
+.gi{display:flex;flex-direction:column;min-width:0}
+.gi-t{font-size:15px;font-weight:700;color:var(--ink);overflow-wrap:anywhere}
+.gitem.done .gi-t{color:var(--faint);text-decoration:line-through}
+.gi small{font-size:13px;font-weight:500;color:var(--mute)}
+.gvia{color:var(--blue);font-weight:700}
+.gnone{margin:8px 0 4px;font-size:14px;color:var(--mute)}
+.gfoot{grid-column:1/-1;display:flex;gap:22px;margin:-2px 0 -8px}
+.gfoot .gopen{margin:0;display:inline-flex;align-items:center;gap:6px;min-height:40px}
+.gpen{flex:none;width:32px;height:32px;margin-left:-4px;display:grid;place-items:center;border-radius:8px;color:var(--faint)}
+#goalsheet .gnamerow #g-title:focus{box-shadow:inset 0 -2px 0 var(--blue)}
+html.dark .gitem{border-color:var(--d2)}

@@ -875,6 +875,7 @@
     const id = plan.view === 'month' ? plan.at.slice(0, 7) : '';
     const fresh = id !== monthShown;
     monthShown = id;
+    return; // the month is no longer a small box: it flows down the page with every week in full
     if (!now || !box.offsetHeight || now === box.firstElementChild) return;
     const sc = $('#s-plan .scroll'), from = now.offsetTop - box.offsetTop, all = box.scrollHeight;
     const room = Math.max(300, sc.clientHeight - (box.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop) - 20);
@@ -900,7 +901,7 @@
       w.list = focusFirst(w.now ? all.filter((t) => !seen.get(t)).concat(all.filter((t) => seen.get(t))) : all);
       w.keep = focusIds ? all.filter((t) => focusIds.has(t.id)).length : 0; // a tapped goal's reminders are never behind "+2 more"
     });
-    const take = (w) => { const c = Math.max(w.now ? 10 : 6, w.keep), n = w.list.length; return n <= c + 1 ? n : c; };
+    const take = (w) => w.list.length; // every reminder shows: the month flows down the page
     return '<div class="box wk" id="p-weeks">' + weeks.map((w, i) => {
       const now = w.now, past = w.e < td;
       const name = now ? 'This week' : i === weeks.length - 1 ? 'Last week' : WEEKN[i] + ' week';
@@ -934,7 +935,7 @@
   }
   function setFocus() {
     if (plan.view === 'all' || plan.view === 'vision') { goalFilter = focusIds = null; return; }
-    const key = planKey(), list = goalsMap()[key] || [], g = list.length > 1 && list.find((x) => x.id === goalFilter);
+    const key = planKey(), list = goalsMap()[key] || [], g = list.find((x) => x.id === goalFilter);
     if (!g) goalFilter = null;
     focusIds = g ? goalReach(key, g, new Set()) : null;
   }
@@ -1433,9 +1434,14 @@
   function saveGoal() {
     const inp = $('#p-goalin');
     if (!inp || !goalEdit) return;
-    const key = goalEdit.split('|')[0], v = inp.value.replace(/\s+/g, ' ').trim().slice(0, 120);
+    const [key, which] = goalEdit.split('|'), v = inp.value.replace(/\s+/g, ' ').trim().slice(0, 120);
     goalEdit = null;
     if (!v) { renderPlan(); return; }
+    if (which !== 'new') {
+      editGoals((G) => { const g = (G[key] || []).find((x) => x.id === which); if (g) { g.t = v; g.up = [...goalUp]; } });
+      toast('Goal saved');
+      return;
+    }
     editGoals((G) => { G[key] = (G[key] || []).concat([{ id: 'g' + uid().slice(1), t: v, done: false, links: [], up: [...goalUp] }]); });
   }
   function findGoal(id) {
@@ -1480,10 +1486,46 @@
     return s;
   }
   const helps = (g) => { const u = (g.up || []).map(findGoal).filter(Boolean); return u.length ? `<span class="ghelp">Helps: ${u.map((x) => esc(x.g.t)).join(', ')}</span>` : ''; };
+  const ICON_PEN = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg>';
+  /** Every reminder for a goal, its own and those of the smaller goals that feed it; a repeating one shows once. */
+  function goalAllItems(key, g) {
+    const rows = [], seen = new Set();
+    const walk = (k0, g0, via, deep) => {
+      const reps = new Map();
+      goalItems(k0, g0).forEach(({ t, k }) => {
+        if (t.repeat) { const r = reps.get(t.id) || { t, k, rep: true, via, n: 0, d: 0 }; r.n++; if (isDone(t, k)) r.d++; reps.set(t.id, r); return; }
+        if (seen.has(t.id + k)) return;
+        seen.add(t.id + k);
+        rows.push({ t, k, via });
+      });
+      reps.forEach((r) => { if (!seen.has(r.t.id)) { seen.add(r.t.id); rows.push(r); } });
+      if (deep < 4) smallerGoals(k0, g0.id).forEach((x) => walk(x.key, x.g, x.g.t, deep + 1));
+    };
+    walk(key, g, '', 0);
+    return rows.sort((x, y) => (x.k + (x.t.time || '99:99')).localeCompare(y.k + (y.t.time || '99:99')));
+  }
+  function goalItemsHtml(key, g) {
+    const rows = goalAllItems(key, g), MAX = 15;
+    if (!rows.length) return `<div class="gitems"><p class="gnone">No reminders yet. Hold a reminder below to add it to this goal.</p></div>`;
+    const html = rows.slice(0, MAX).map((r) => {
+      const via = r.via ? ` · <span class="gvia">${esc(r.via)}</span>` : '';
+      if (r.rep) return `<button type="button" class="gitem rep${r.d === r.n ? ' done' : ''}" data-goal="${esc(g.id)}"><span class="sbox">${r.d === r.n ? ICON_CHECK : ''}</span><span class="gi"><span class="gi-t">${esc(stripLinks(r.t.title) || r.t.title)}</span><small>Repeats · ${r.d} of ${r.n} done${via}</small></span></button>`;
+      const d = isDone(r.t, r.k), when = shortDate(r.k) + (r.t.time ? ' · ' + fmt12full(r.t.time) : '');
+      return `<button type="button" class="gitem${d ? ' done' : ''}" data-gtick="${esc(r.t.id)}" data-day="${r.k}" role="checkbox" aria-checked="${d}"><span class="sbox">${d ? ICON_CHECK : ''}</span><span class="gi"><span class="gi-t">${esc(stripLinks(r.t.title) || r.t.title)}</span><small>${esc(when)}${via}</small></span></button>`;
+    }).join('');
+    return `<div class="gitems">${html}${rows.length > MAX ? `<p class="gnone">and ${rows.length - MAX} more in Open goal</p>` : ''}</div>`;
+  }
+  function goalFormHtml(key, g) {
+    const ups = biggerGoals(key);
+    return `<div class="gedit"><input id="p-goalin" aria-label="Your goal" maxlength="120" placeholder="What do you want to achieve?" enterkeyhint="done" autocomplete="off"${g ? ` value="${esc(g.t)}"` : ''}>
+        ${ups.length ? `<div class="ups"><small class="upl">Helps achieve</small>${upRows(ups, (id) => goalUp.has(id), 'data-gnewup')}</div>` : ''}
+        <div class="gacts"><button id="p-goalcancel">Cancel</button><button class="gsave" id="p-goalsave">${g ? 'Save' : 'Save goal'}</button></div></div>`;
+  }
   function goalsHtml(h) {
     const key = planKey(), list = goalsMap()[key] || [];
     let out = '';
     list.forEach((g) => {
+      if (goalEdit === key + '|' + g.id) { out += goalFormHtml(key, g); return; }
       const c = goalCount(key, g), done = goalIsDone(key, g);
       const meta = c.total
         ? `<span class="meta"><span class="mi">${ICON_LIST}${c.done} of ${c.total} done<span class="minibar"><i style="width:${Math.round(100 * c.done / c.total)}%"></i></span></span></span>`
@@ -1491,15 +1533,11 @@
       const right = c.total
         ? `<button class="gchk" data-goal="${esc(g.id)}" aria-label="Open goal: ${c.done} of ${c.total} done"><span class="ringwrap">${done ? `<span class="gdone">${ICON_CHECK}</span>` : ringSvg(c.done, c.total)}</span></button>`
         : `<button class="gchk" data-goaldone="${esc(g.id)}" role="checkbox" aria-checked="${done}" aria-label="Goal reached"><span>${done ? ICON_CHECK : ''}</span></button>`;
-      const many = list.length > 1, on = goalFilter === g.id;
-      out += `<div class="gcard${done ? ' done' : ''}${on ? ' on' : goalFilter ? ' mut' : ''}"><button class="gtext" ${many ? `data-gfocus="${esc(g.id)}" aria-pressed="${on}" aria-label="Show only: ${esc(g.t)}"` : `data-goal="${esc(g.id)}" aria-label="Open goal: ${esc(g.t)}"`}><span class="gname">${esc(g.t)} <i class="gfor">(${esc(goalKeyLabel(key))})</i></span>${meta}${helps(g)}</button>${right}${on ? `<button class="gopen" data-goal="${esc(g.id)}">Open goal</button>` : ''}</div>`;
+      const on = goalFilter === g.id;
+      out += `<div class="gcard${done ? ' done' : ''}${on ? ' on' : goalFilter ? ' mut' : ''}"><button class="gtext" data-gfocus="${esc(g.id)}" aria-expanded="${on}" aria-label="${on ? 'Close' : 'Show the reminders for'}: ${esc(g.t)}"><span class="gname">${esc(g.t)} <i class="gfor">(${esc(goalKeyLabel(key))})</i></span>${meta}${helps(g)}</button>${right}${on ? `${goalItemsHtml(key, g)}<div class="gfoot"><button class="gopen" data-goal="${esc(g.id)}">Open goal</button><button class="gopen" data-gedit="${esc(g.id)}">${ICON_PEN}Edit</button></div>` : ''}</div>`;
     });
-    if (goalEdit === key + '|new') {
-      const ups = biggerGoals(key);
-      out += `<div class="gedit"><input id="p-goalin" aria-label="Your goal" maxlength="120" placeholder="What do you want to achieve?" enterkeyhint="done" autocomplete="off">
-        ${ups.length ? `<div class="ups"><small class="upl">Helps achieve</small>${upRows(ups, (id) => goalUp.has(id), 'data-gnewup')}</div>` : ''}
-        <div class="gacts"><button id="p-goalcancel">Cancel</button><button class="gsave" id="p-goalsave">Save goal</button></div></div>`;
-    } else if (goalPeriod(key)[1] >= today()) out += `<button class="gset${list.length ? ' slim' : ''}" id="p-goaladd">${list.length ? '+ Add another goal' : '+ Add a goal'}</button>`;
+    if (goalEdit === key + '|new') out += goalFormHtml(key, null);
+    else if (goalPeriod(key)[1] >= today()) out += `<button class="gset${list.length ? ' slim' : ''}" id="p-goaladd">${list.length ? '+ Add another goal' : '+ Add a goal'}</button>`;
     return `<div class="glist">${out}</div>`;
   }
   /** The goals a reminder counts toward on day k (a repeating one only counts inside the goal's period). */
@@ -1558,6 +1596,7 @@
     inp.style.width = Math.ceil(nameCtx.measureText(inp.value || 'Goal').width) + 6 + 'px';
   }
   $('#g-title').addEventListener('input', fitGoalName);
+  $('#g-rename').addEventListener('click', () => { const inp = $('#g-title'); inp.focus(); inp.select(); });
   function saveGoalName() {
     const inp = $('#g-title'), f = goalOpen && findGoal(goalOpen);
     const v = inp.value.replace(/\s+/g, ' ').trim().slice(0, 120);
@@ -3506,7 +3545,16 @@ ${planForAI()}`;
     if (ds.gaddto) { startAllGoal(ds.gaddto); return; }
     if (ds.glink) { openConnect(ds.glink); return; }
     if (ds.gconnect) { const f = pickFor && findGoal(pickFor.gid), up = ds.gconnect; if (f) { editGoals((G) => { const g = G[f.key].find((x) => x.id === f.g.id); g.up = g.up.includes(up) ? g.up.filter((x) => x !== up) : g.up.concat(up); }); renderGoalPick(); } return; }
-    if (ds.gfocus) { goalFilter = goalFilter === ds.gfocus ? null : ds.gfocus; renderPlan(); return; }
+    if (ds.gfocus) { goalFilter = goalFilter === ds.gfocus ? null : ds.gfocus; goalEdit = null; renderPlan(); return; }
+    if (ds.gedit) {
+      const f = findGoal(ds.gedit);
+      if (!f) return;
+      goalEdit = f.key + '|' + f.g.id; goalUp = new Set(f.g.up || []);
+      renderPlan();
+      const inp = $('#p-goalin');
+      if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+      return;
+    }
     if (ds.gnewup) { const on = !goalUp.has(ds.gnewup); if (on) goalUp.add(ds.gnewup); else goalUp.delete(ds.gnewup); el.setAttribute('aria-checked', on); return; }
     if (ds.gup) { const f = goalOpen && findGoal(goalOpen); if (f) editGoals((G) => { const g = G[f.key].find((x) => x.id === f.g.id); g.up = g.up.includes(ds.gup) ? g.up.filter((x) => x !== ds.gup) : g.up.concat(ds.gup); }); return; }
     if (ds.gkidout) { const f = findGoal(ds.gkidout), id = goalOpen; if (f && id) editGoals((G) => { const g = G[f.key].find((x) => x.id === f.g.id); g.up = g.up.filter((x) => x !== id); }); return; }
