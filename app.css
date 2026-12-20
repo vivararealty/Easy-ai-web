@@ -1010,7 +1010,38 @@ html.dark .lkpad button{background:#22242c}
 .lklink{margin-top:20px;min-height:44px;padding:0 16px;font-size:15px;font-weight:700;color:var(--blue)}
 .gcard .gico{display:inline-flex;vertical-align:-2px;margin-right:6px;color:var(--blue)}
 .gcard .gico svg{width:16px;height:16px}
-#p-body .row.gout{display:none}
-.ytile.goalon{border-color:var(--blue)}
 .ytile small.yd{text-decoration:line-through;color:var(--faint)}
 .ytile small+small{margin-top:1px}
+
+/* a goal's options: three quiet dots, and a small menu that floats over the page */
+.glist{position:relative;z-index:3}
+.gcard{position:relative;grid-template-columns:minmax(0,1fr) 32px 44px;gap:4px}
+.gcard.menu{z-index:5;opacity:1}
+.gdots{width:32px;height:44px;display:grid;place-items:center;color:var(--faint)}
+.gpop{position:absolute;right:52px;top:46px;z-index:6;min-width:148px;padding:4px;border-radius:14px;background:#fff;box-shadow:0 6px 24px rgba(22,24,29,.2)}
+.gpop button{display:block;width:100%;min-height:44px;padding:0 14px;border-radius:10px;text-align:left;font-size:15px;font-weight:700;color:var(--ink)}
+.gpop button:active{background:var(--tint)}
+.gtag.ks{background:#8fb3dc;color:#0f2a49}html.dark .gtag.ks{background:#3b6497;color:#e3eefc}
+/* choosing months */
+.ytile{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.ytile.picked{background:var(--blue);border-color:var(--blue);border-style:solid;box-shadow:none;opacity:1}
+.ytile.picked b,.ytile.picked span,.ytile.picked small{color:#fff}
+.yhint{margin:10px 4px 0;font-size:13px;color:var(--mute);text-align:center}
+#selbar{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 18px);z-index:26;transform:translateX(-50%);display:none;align-items:center;gap:8px;max-width:calc(100vw - 24px);padding:6px;border-radius:30px;background:#17181d;color:#fff;box-shadow:0 8px 28px rgba(22,24,29,.3)}
+#selbar.on{display:flex}
+#sel-t{font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#sel-x{width:44px;height:44px;flex:none;display:grid;place-items:center;color:#c9ccd6}
+#sel-go{flex:none;min-height:44px;padding:0 18px;margin-left:8px;border-radius:24px;background:#fff;color:#17181d;font-size:15px;font-weight:800}
+#spansheet{position:fixed;inset:0;z-index:27;display:none;align-items:flex-end;padding:10px;background:rgba(22,24,29,.25)}
+#spansheet.on{display:flex}
+html.web #spansheet{align-items:center;justify-content:center}
+#spansheet .rmcard{padding:18px;display:flex;flex-direction:column;gap:12px;width:100%;max-height:calc(100% - 20px);overflow-y:auto}
+html.web #spansheet .rmcard{max-width:460px}
+#spansheet .hide{display:none}
+html.dark .gpop{background:#22242c}html.dark #spansheet .rmcard{background:#1b1c23}
+#selbar{width:max-content}
+#spansheet #sp-title{white-space:normal;overflow:visible;text-align:left;font-size:17px;line-height:1.35;font-weight:800;color:var(--ink);padding:0}
+#spansheet .lhint{margin:0}
+/* a tapped goal: everything else is almost invisible */
+.mut{opacity:.09;transition:opacity .15s}
+.gcard.mut{opacity:.25}
