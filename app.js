@@ -692,7 +692,7 @@
   let perms = {};
   function readPerms() { try { perms = JSON.parse(N.permissions() || '{}'); } catch (e) { perms = {}; } return perms; }
   // ---------- updates: the phone app looks on the website for a newer version ----------
-  const SITE = 'https://vivararealty.github.io/easy-ai-web/';
+  const SITE = 'https://vivararealty.github.io/Easy-ai-web/';
   const GET_LINK = SITE + 'get/';
   let update = null, updChecked = 0;
   function appVersion() { try { return Number(N.appVersion ? N.appVersion() : 0) || 0; } catch (e) { return 0; } }
