@@ -120,6 +120,7 @@
         <button role="tab" data-pv="week" class="on" aria-selected="true">Week</button>
         <button role="tab" data-pv="month" aria-selected="false">Month</button>
         <button role="tab" data-pv="year" aria-selected="false">Year</button>
+        <button role="tab" data-pv="all" aria-selected="false">All</button>
       </div>
       <div class="pgoal" id="p-goal"></div>
       <div class="pbody" id="p-body"></div>
@@ -293,8 +294,7 @@
 </div>
 <div id="goalsheet" role="dialog" aria-modal="true" aria-label="Goal">
   <div class="gsheet">
-    <div class="ltitle"><input id="g-title" maxlength="120" enterkeyhint="done" autocomplete="off" aria-label="Goal"><button type="button" class="qsave" id="g-ok" aria-label="Done"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
-    <span class="gperiod" id="g-period"></span>
+    <div class="ltitle"><div class="gnamerow"><input id="g-title" maxlength="120" enterkeyhint="done" autocomplete="off" aria-label="Goal"><span class="gperiod" id="g-period"></span></div><button type="button" class="qsave" id="g-ok" aria-label="Done"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
     <div class="lprog" id="g-prog"><div class="lprogtxt"><b id="g-done"></b><span id="g-left"></span></div><div class="lbarbg"><div id="g-barfill"></div></div></div>
     <div id="g-kids"></div>
     <div id="g-items"></div>

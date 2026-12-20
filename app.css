@@ -817,3 +817,61 @@ html.dark .gkbtn{border-color:#38506e}
 .wd.past .wi,.mw.past .wi{color:var(--faint)}.mw.past .gflag,.mw.past .star{filter:grayscale(1);opacity:.6}
 .mw{padding:9px 0}
 .gopen{min-height:36px;margin:-4px 0 -8px}
+
+#s-plan .seg{grid-template-columns:repeat(5,minmax(0,1fr))}
+/* the goal on a reminder card: no box, lined up with the checklist */
+.lgoal,html.dark .lgoal{background:none;border-radius:0;padding:4px 0}
+.lgoal>svg{width:22px;box-sizing:border-box;margin-right:4px}
+#l-goals:not(:empty){margin:0 0 4px}
+/* week: the same reminder rows as the day */
+.wd{padding:4px 0}
+.wn{min-height:40px;padding-top:0;align-items:center;align-self:start}
+.wt{padding:0}
+.wr{display:grid;grid-template-columns:34px minmax(0,1fr);align-items:center;min-height:40px}
+.wr .chk{width:34px;height:40px}
+.wr .tibtn{min-height:40px;text-align:left}
+.wr.done .chk span{background:var(--blue);border-color:var(--blue)}
+.wr.done .ti{color:var(--faint);text-decoration:line-through}
+.wt .wm{line-height:40px}
+.wd.past .ti{color:var(--faint)}.wd.past .chk{opacity:.5}
+.wn,.wd.now .wn{font-size:15px}
+/* month: dates beside each week, its own scroll that opens at this week */
+.mw>b{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.mw>b small{font-size:13px;font-weight:600;color:var(--mute)}
+.mw.past>b small{color:var(--faint)}
+.box.wk.roll{overflow-y:auto;overflow-x:hidden;scrollbar-width:none}
+.box.wk.roll::-webkit-scrollbar{display:none}
+/* all goals */
+.gchs{display:grid;grid-template-columns:repeat(auto-fit,minmax(60px,1fr));gap:6px}
+.gch{min-height:40px;border-radius:10px;background:var(--set);font-size:14px;font-weight:700;color:var(--mute)}
+.gch.on{background:var(--blue);color:#fff}
+.agbox{margin-bottom:10px}
+.ag{display:grid;grid-template-columns:34px minmax(0,1fr) 40px 40px;align-items:center;min-height:56px;padding-left:calc(var(--deep)*20px);border-bottom:1px solid var(--divider)}
+.ag:last-child{border-bottom:0}
+.ag .tibtn{text-align:left;min-height:44px}
+.ag .chk{width:34px}
+.ag.done .chk span:not(.ringwrap){background:var(--blue);border-color:var(--blue)}
+.ag.done .ti{color:var(--faint);text-decoration:line-through}
+.ag.past .ti,.ag.past .meta{color:var(--faint)}
+.agi{width:40px;height:44px;display:grid;place-items:center;color:var(--mute)}
+.agold{margin:6px 4px 8px;font-size:15px;font-weight:800;color:var(--mute)}
+/* the period sits beside the goal's name */
+.gfor{font-style:normal;font-weight:600;font-size:.85em;color:var(--mute);white-space:nowrap}
+.gcard.done .gfor,.ag.done .gfor{display:inline-block;text-decoration:none}
+.gnamerow{flex:1;min-width:0;display:flex;flex-wrap:wrap;align-items:center;column-gap:6px}
+#goalsheet .gnamerow #g-title{flex:0 1 auto;min-width:0;max-width:100%;padding-left:0;padding-right:0}
+.gnamerow .gperiod{font-size:14px;font-weight:600;color:var(--mute);white-space:nowrap}
+/* which kind of goal: the bigger the goal, the stronger the blue */
+.gtag{display:inline-block;flex:none;font-style:normal;font-size:12px;font-weight:700;line-height:20px;padding:0 8px;border-radius:10px;white-space:nowrap;text-decoration:none;vertical-align:1px}
+.gtag.ky{background:#1f4573;color:#fff}
+.gtag.km{background:#c3d7ef;color:#173a63}
+.gtag.kw{background:#e4edf8;color:#26538a}
+.gtag.kd{box-shadow:inset 0 0 0 1.5px #b9cbe2;color:#4a5f7c}
+html.dark .gtag.ky{background:#4f86cc;color:#0d1622}html.dark .gtag.km{background:#2c4a70;color:#d5e5fa}html.dark .gtag.kw{background:#1e2a3b;color:#a9c8ef}html.dark .gtag.kd{box-shadow:inset 0 0 0 1.5px #38506e;color:#a9b8cc}
+.agn{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px}
+.ag.past .gtag{opacity:.6}
+.uprow{padding:4px 0}
+.uprow .upt small{display:block;font-weight:500}
+#gp-title{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.ag.agtop{grid-template-columns:34px minmax(0,1fr) 40px}
+.ag{padding-top:4px;padding-bottom:4px}
