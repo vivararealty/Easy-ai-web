@@ -196,6 +196,16 @@
   setInterval(tick, 15000);
   setTimeout(tick, 3000);
 
+  // ---------- app lock: a scrambled copy of the PIN in this browser, never the PIN itself ----------
+  const lockGet = () => { try { return JSON.parse(get('easyai-lock', '') || '{}'); } catch (e) { return {}; } };
+  const lockPut = (o) => set('easyai-lock', JSON.stringify(o));
+  const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
+  async function lockHash(pin, salt) {
+    const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveBits']);
+    return b64(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: Uint8Array.from(atob(salt), (c) => c.charCodeAt(0)), iterations: 200000 }, k, 256));
+  }
+  const lockWait = (o) => Math.min(900, Math.max(0, Math.ceil(((o.until || 0) - Date.now()) / 1000)));
+
   // ---------- the bridge ----------
   window.Native = {
     isWeb: true,
@@ -225,6 +235,26 @@
     setScreen: () => { },
     launchMode: () => '',
     isLocked: () => false,
+    lockInfo: () => { const o = lockGet(); return JSON.stringify({ on: !!o.hash, bio: false, after: o.after == null ? 1 : o.after, bioReady: false, phoneLock: false }); },
+    lockSetPin: async (pin) => {
+      const salt = b64(crypto.getRandomValues(new Uint8Array(16)));
+      lockPut({ salt, hash: await lockHash(pin, salt), after: lockGet().after });
+      return true;
+    },
+    lockOff: () => lockPut({}),
+    lockOptions: (bio, after) => lockPut(Object.assign(lockGet(), { after })),
+    lockCheck: async (pin) => {
+      let o = lockGet();
+      if (lockWait(o)) return JSON.stringify({ ok: false, wait: lockWait(o) });
+      const ok = (await lockHash(pin, o.salt)) === o.hash;
+      o = lockGet();
+      o.fails = ok ? 0 : (o.fails || 0) + 1;
+      o.until = !ok && o.fails >= 5 ? Date.now() + 1000 * Math.min(900, 30 * Math.pow(2, Math.min(5, o.fails - 5))) : 0;
+      lockPut(o);
+      return JSON.stringify({ ok, wait: lockWait(o) });
+    },
+    lockFingerprint: () => call('onLockAuth', 'bio', false),
+    lockPhone: () => call('onLockAuth', 'device', false),
     finishTalk: () => { },
     systemDark: () => !!(window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches),
 

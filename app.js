@@ -524,9 +524,11 @@
     if (visible.has('today')) renderToday();
     if (name === 'list') renderList();
     if (name === 'history') renderHistory();
+    if (locked) lockSeen();
   }
   function goBack() { show(stack.pop() || 'today', false); }
   function back() {
+    if (lockUi) return lockBack();
     if ($('#goalpick').classList.contains('on')) { closeGoalPick(); return true; }
     if ($('#goalsheet').classList.contains('on')) { closeGoal(); return true; }
     if ($('#sheet').classList.contains('on')) { closeEditor(); return true; }
@@ -907,7 +909,7 @@
       const name = now ? 'This week' : i === weeks.length - 1 ? 'Last week' : WEEKN[i] + ' week';
       const shown = w.list.slice(0, take(w)), more = w.list.length - shown.length;
       const body = shown.map((t) => { const d = w.done.get(t); return `<span class="wi${d ? ' done' : ''}${mut(t.id)}">${d ? ICON_CHECK : BULLET}${t.star ? ICON_STAR : ''}<span>${esc(stripLinks(t.title) || t.title)}</span>${goalFlag(t, t.repeat ? (w.s < t.date ? t.date : w.s) : t.date)}</span>`; }).join('');
-      return `<button class="mw${past ? ' past' : ''}${now ? ' now' : ''}" data-pweek="${now ? td : w.s}"><b>${name}<small>${esc(weekDates(w.s, w.e))}</small></b>${body || '<span class="mm">' + (past ? 'Nothing planned' : 'Free') + '</span>'}${more ? `<span class="mm">+${more} more</span>` : ''}</button>`;
+      return `<button class="mw${past ? ' past' : ''}${now ? ' now' : ''}" data-pweek="${now ? td : w.s}"><b>${name}<small>${esc(weekDates(w.s, w.e))}</small></b>${body || '<span class="mm">' + (focusIds ? 'Nothing for this goal' : past ? 'Nothing planned' : 'Free') + '</span>'}${more ? `<span class="mm">+${more} more</span>` : ''}</button>`;
     }).join('') + '</div>';
   }
   function planYearHtml() {
@@ -916,12 +918,13 @@
     for (let m = 0; m < 12; m++) {
       const mk = y + '-' + pad(m + 1), first = mk + '-01', last = monthEnd(mk);
       const past = last < td;
-      const open = past ? [] : occList(first < td ? td : first, last).filter(({ k, t }) => !isDone(t, k));
+      const open = focusIds ? occList(first, last).filter(({ t }) => focusIds.has(t.id)) : past ? [] : occList(first < td ? td : first, last).filter(({ k, t }) => !isDone(t, k));
       const ids = new Set(open.map((o) => o.t.id)), n = ids.size;
-      const sub = past ? doneText(occList(first, last)).replace('Nothing planned', 'Nothing') : n ? nRem(n) : 'Nothing yet';
-      const firstOne = n ? (open.find((o) => !o.t.repeat) || open[0]).t : null;
-      const cls = ['ytile', past ? 'past' : '', focusIds && !occList(first, last).some(({ t }) => focusIds.has(t.id)) ? 'mut' : '', past || !n ? 'none' : '', mk === nowM ? 'now' : ''].filter(Boolean).join(' ');
-      tiles += `<button class="${cls}" data-pmonth="${mk}" aria-label="${MON[m]} ${y}: ${sub}"><b>${MON3(m)}</b><span>${sub}</span>${firstOne ? `<small>${esc(stripLinks(firstOne.title) || firstOne.title)}</small>` : ''}</button>`;
+      const sub = focusIds ? (n ? nRem(n) : 'Nothing') : past ? doneText(occList(first, last)).replace('Nothing planned', 'Nothing') : n ? nRem(n) : 'Nothing yet';
+      const firstOne = n && !focusIds ? (open.find((o) => !o.t.repeat) || open[0]).t : null;
+      const goalNames = focusIds ? [...new Map(open.map((o) => [o.t.id, o])).values()].map((o) => `<small class="${isDone(o.t, o.k) ? 'yd' : ''}">${esc(stripLinks(o.t.title) || o.t.title)}</small>`).join('') : '';
+      const cls = ['ytile', past ? 'past' : '', focusIds && !n ? 'mut' : '', !focusIds && (past || !n) ? 'none' : '', focusIds && n ? 'goalon' : '', mk === nowM ? 'now' : ''].filter(Boolean).join(' ');
+      tiles += `<button class="${cls}" data-pmonth="${mk}" aria-label="${MON[m]} ${y}: ${sub}"><b>${MON3(m)}</b><span>${sub}</span>${firstOne ? `<small>${esc(stripLinks(firstOne.title) || firstOne.title)}</small>` : ''}${goalNames}</button>`;
     }
     const ny = new Date().getFullYear(), to = y === ny ? ny + 1 : ny;
     return `<div class="ygrid">${tiles}</div><button class="gset slim" data-pyear="${to}">${to > y ? 'See ' + to + ' ›' : '‹ Back to ' + to}</button>`;
@@ -940,7 +943,7 @@
     focusIds = g ? goalReach(key, g, new Set()) : null;
   }
   const mut = (id) => (focusIds && !focusIds.has(id) ? ' mut' : '');
-  const focusFirst = (list) => (focusIds ? list.filter((t) => focusIds.has(t.id)).concat(list.filter((t) => !focusIds.has(t.id))) : list);
+  const focusFirst = (list) => (focusIds ? list.filter((t) => focusIds.has(t.id)) : list);
   // all goals at a glance: the big ones with the smaller ones that feed them underneath
   const TYPES = [['d', 'Day'], ['w', 'Week'], ['m', 'Month'], ['y', 'Year']];
   const ICON_CHAIN = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 14a4.5 4.5 0 006.4 0l3-3a4.5 4.5 0 00-6.4-6.4l-1 1M14 10a4.5 4.5 0 00-6.4 0l-3 3a4.5 4.5 0 006.4 6.4l1-1"/></svg>';
@@ -1348,7 +1351,7 @@
     $('#p-body').classList.toggle('vb', vb);
     const oldStage = $('#vb-stage'), keepL = oldStage ? oldStage.scrollLeft : 0, keepT = oldStage ? oldStage.scrollTop : 0;
     $('#p-body').innerHTML = vb ? visionHtml() : all ? allGoalsHtml() : plan.view === 'day' ? planDayHtml() : plan.view === 'week' ? planWeekHtml() : plan.view === 'month' ? planMonthHtml() : planYearHtml();
-    if (focusIds) $$('#p-body .row').forEach((r) => { const b = r.querySelector('[data-edit]'); if (b && !focusIds.has(b.dataset.edit)) r.classList.add('mut'); });
+    if (focusIds) $$('#p-body .row').forEach((r) => { const b = r.querySelector('[data-edit]'); if (b && !focusIds.has(b.dataset.edit)) r.classList.add('mut', 'gout'); });
     $('#p-body').classList.toggle('pastday', plan.view === 'day' && plan.at < today());
     $('#p-sub').classList.toggle('hide', !h.sub);
     if (vb) {
@@ -1534,7 +1537,7 @@
         ? `<button class="gchk" data-goal="${esc(g.id)}" aria-label="Open goal: ${c.done} of ${c.total} done"><span class="ringwrap">${done ? `<span class="gdone">${ICON_CHECK}</span>` : ringSvg(c.done, c.total)}</span></button>`
         : `<button class="gchk" data-goaldone="${esc(g.id)}" role="checkbox" aria-checked="${done}" aria-label="Goal reached"><span>${done ? ICON_CHECK : ''}</span></button>`;
       const on = goalFilter === g.id;
-      out += `<div class="gcard${done ? ' done' : ''}${on ? ' on' : goalFilter ? ' mut' : ''}"><button class="gtext" data-gfocus="${esc(g.id)}" aria-expanded="${on}" aria-label="${on ? 'Close' : 'Show the reminders for'}: ${esc(g.t)}"><span class="gname">${esc(g.t)} <i class="gfor">(${esc(goalKeyLabel(key))})</i></span>${meta}${helps(g)}</button>${right}${on ? `${goalItemsHtml(key, g)}<div class="gfoot"><button class="gopen" data-goal="${esc(g.id)}">Open goal</button><button class="gopen" data-gedit="${esc(g.id)}">${ICON_PEN}Edit</button></div>` : ''}</div>`;
+      out += `<div class="gcard${done ? ' done' : ''}${on ? ' on' : goalFilter ? ' mut' : ''}"><button class="gtext" data-gfocus="${esc(g.id)}" aria-expanded="${on}" aria-label="${on ? 'Close' : 'Show the reminders for'}: ${esc(g.t)}"><span class="gname"><span class="gico">${ICON_FLAG}</span>${esc(g.t)} <i class="gfor">(${esc(goalKeyLabel(key))})</i></span>${meta}${helps(g)}</button>${right}${on ? `<div class="gfoot"><button class="gopen" data-goal="${esc(g.id)}">Open goal</button><button class="gopen" data-gedit="${esc(g.id)}">${ICON_PEN}Edit</button></div>` : ''}</div>`;
     });
     if (goalEdit === key + '|new') out += goalFormHtml(key, null);
     else if (goalPeriod(key)[1] >= today()) out += `<button class="gset${list.length ? ' slim' : ''}" id="p-goaladd">${list.length ? '+ Add another goal' : '+ Add a goal'}</button>`;
@@ -1827,6 +1830,7 @@
       </div><p class="note">Download link for any Android phone: ${esc(GET_LINK.replace(/^https:\/\//, ''))}</p></section>`;
     $('#set-body').innerHTML = `
       ${syncSection()}
+      ${lockSection()}
       ${installSection()}
       ${permMissing ? permHtml : ''}
       <section class="sec"><h2>Daily briefs</h2><div class="box">
@@ -1860,7 +1864,7 @@
         ${key ? '<button class="btn ghost" id="st-test">Test connection</button>' : ''}
       </div>
       <div class="box">
-        ${WEB ? '' : `<div class="sr"><div><div class="n">Talk from the lock screen</div><div class="d">The power button opens Easy AI Talk without unlocking. Anyone holding your phone could hear your plan.</div></div>${tog('talkLocked', s.talkLocked, 'Talk from the lock screen')}</div>`}
+        ${WEB ? '' : `<div class="sr"><div><div class="n">Talk from the lock screen</div><div class="d">${lockInfo().on ? 'The power button opens Easy AI Talk, then asks for your fingerprint or PIN.' : 'The power button opens Easy AI Talk without unlocking. Anyone holding your phone could hear your plan.'}</div></div>${tog('talkLocked', s.talkLocked, 'Talk from the lock screen')}</div>`}
         <div class="sr"><div><div class="n">Voice replies</div><div class="d">Easy AI talks back out loud</div></div>${tog('voiceReplies', s.voiceReplies, 'Voice replies')}</div>
         ${WEB ? '' : `<div class="sr"><div><div class="n">Talk over Easy AI</div><div class="d">Start talking while it speaks and it stops to listen</div></div>${tog('talkOver', s.talkOver !== false, 'Talk over Easy AI')}</div>`}
         <div class="sr"><div><div class="n">Your name</div><div class="d">Used in greetings</div></div><input class="tinput" id="st-name" value="${esc(s.name)}" placeholder="Name" maxlength="30" style="width:120px;color:var(--ink)" aria-label="Your name"></div>
@@ -2017,6 +2021,7 @@
   function ringMove() {
     const r = ring;
     if (!r) return;
+    if (locked) { needUnlock(ringMove); return; }
     try { N.ringAction('dismiss', JSON.stringify(r)); } catch (e) { }
     ring = null;
     try { N.ringClosed(); } catch (e) { }
@@ -3117,6 +3122,7 @@ ${planForAI()}`;
   /** Opened by the power button: straight to Talk with the mic on. */
   function startLaunch(mode) {
     if (mode !== 'talk' && mode !== 'quicktalk') return;
+    if (locked) { needUnlock(() => startLaunch(mode)); return; }
     talkLaunch = mode === 'talk';
     document.documentElement.classList.toggle('talkonly', talkLaunch);
     closeEditor(); closeQuick(); closeMove(); closeRowMenu();
@@ -3141,6 +3147,7 @@ ${planForAI()}`;
     $('#k-mic').classList.toggle('live', !!live);
   }
   function openTalk() {
+    if (locked) { needUnlock(openTalk); return; }
     show('talk');
     if (!$('#k-msgs').children.length) {
       addMsg('ai', hasKey() ? "Tell me what to remember, or ask what's on today." :
@@ -3330,6 +3337,7 @@ ${planForAI()}`;
   let call = null;
   async function startCall(kind, fromRing) {
     if (fromRing) { try { N.stopRinging(JSON.stringify(fromRing)); } catch (e) { } }
+    if (locked) { needUnlock(() => startCall(kind, fromRing)); return; }
     stopSpeaking(); stopListening();
     load();
     wantShort.clear();
@@ -3540,6 +3548,8 @@ ${planForAI()}`;
     if (ds.vbword) { openVbMenu('word', ds.vbword); return; }
     if (ds.vbm) { vbMenuDo(ds.vbm); return; }
     if (ds.vbz) { vbZoomTo(ds.vbz === 'fit' ? 1 : vbZ * (ds.vbz === 'in' ? 1.5 : 1 / 1.5)); return; }
+    if (ds.lk) { lockKey(ds.lk); return; }
+    if (ds.lockset) { lockSetting(ds.lockset); return; }
     if (ds.galltype) { setGoalPeriod(periodKeys(ds.galltype, goalParent)[0]); return; }
     if (ds.gallkey) { setGoalPeriod(ds.gallkey); return; }
     if (ds.gaddto) { startAllGoal(ds.gaddto); return; }
@@ -3687,6 +3697,8 @@ ${planForAI()}`;
       case 'p-goalsave': saveGoal(); break;
       case 'g-ok': closeGoal(); break;
       case 'gp-done': closeGoalPick(); break;
+      case 'lk-link': lockLink(); break;
+      case 'lk-pwgo': lockPassword(); break;
       case 'g-delete': {
         const f = goalOpen && findGoal(goalOpen);
         if (!f) break;
@@ -3780,6 +3792,7 @@ ${planForAI()}`;
     if (id === 'st-morning' && validTime(e.target.value)) { S.settings.morning = normTime(e.target.value); save(); toast('Morning check-in at ' + fmt12(S.settings.morning)); }
     if (id === 'st-evening' && validTime(e.target.value)) { S.settings.evening = normTime(e.target.value); save(); toast('Evening check-out at ' + fmt12(S.settings.evening)); }
     if (id === 'st-remind') { S.settings.defaultRemind = Number(e.target.value); save(); }
+    if (id === 'st-lockafter') { const i = lockInfo(); N.lockOptions(!!i.bio, Number(e.target.value)); }
     if (id === 'st-keep') { S.settings.keepDays = Number(e.target.value) || 30; purgeTrash(); save(); renderSettings(); }
     if (id === 'st-name') { S.settings.name = e.target.value.trim().slice(0, 30); save(); }
   });
@@ -3793,8 +3806,186 @@ ${planForAI()}`;
   $$('[data-logo]').forEach((el) => { el.outerHTML = logoHtml(Number(el.dataset.logo)); });
 
   // ---------- called by the phone ----------
+  // ---------- app lock ----------
+  // locked: the plan is hidden until the PIN or fingerprint. lockUi: the PIN screen is up (to unlock, or to choose a PIN).
+  let locked = false, lockUi = '', lockPin = '', lockFirst = '', lockThen = null, lockBusy = false, bioAsked = false, hiddenAt = 0, waitTimer = null, seenTimer = null, phoneAsked = false;
+  function lockInfo() { try { return JSON.parse(N.lockInfo()); } catch (e) { return { on: false }; } }
+  const ICON_FP = '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M6.5 5.2A9 9 0 0121 12.4c0 1.4-.1 2.6-.4 3.8M3.6 8.8A9 9 0 003 12.1c0 1.5-.2 2.6-.7 3.8M12 12c0 3.6-.8 6.3-2.3 8.8M15.8 20.8c.8-2.3 1.2-5 1.2-8.6a5 5 0 00-10 0c0 2.9-.5 5-1.6 7"/></svg>';
+  const ICON_BACK = '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5h10a2 2 0 012 2v10a2 2 0 01-2 2H9l-6-7z"/><path d="M12 9.5l5 5M17 9.5l-5 5"/></svg>';
+  const LOCKSAY = { unlock: 'Enter your PIN', verify: 'Enter your PIN', new: 'Choose a 4-digit PIN', again: 'Enter it again', password: 'Sign in to choose a new PIN' };
+  function lockPaint(msg, bad) {
+    const i = lockInfo(), fp = lockUi === 'unlock' && i.bio && i.bioReady, pw = lockUi === 'password';
+    $('#lk-sub').textContent = msg || LOCKSAY[lockUi] || '';
+    $('#lk-sub').classList.toggle('bad', !!bad);
+    $$('#lk-dots i').forEach((d, n) => d.classList.toggle('on', n < lockPin.length));
+    $('#lk-dots').classList.toggle('hide', pw); $('#lk-pad').classList.toggle('hide', pw); $('#lk-form').classList.toggle('hide', !pw);
+    $('#lk-pad').innerHTML = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button type="button" data-lk="${n}">${n}</button>`).join('')
+      + (fp ? `<button type="button" class="x" data-lk="fp" aria-label="Use fingerprint">${ICON_FP}</button>` : '<span></span>')
+      + `<button type="button" data-lk="0">0</button><button type="button" class="x" data-lk="del" aria-label="Delete last digit">${ICON_BACK}</button>`;
+    $('#lk-link').textContent = lockUi === 'unlock' ? 'Forgot PIN?' : pw ? 'Back to PIN' : 'Cancel';
+  }
+  function lockOpen(mode, then) {
+    lockUi = mode; lockPin = ''; lockThen = then || null; clearInterval(waitTimer);
+    document.documentElement.classList.add('locked');
+    lockPaint();
+  }
+  function lockClose() {
+    lockUi = ''; lockPin = lockFirst = ''; clearInterval(waitTimer); $('#lk-pw').value = '';
+    document.documentElement.classList.remove('locked', 'lockfront');
+  }
+  /** Hides the plan. A call or a talk in progress ends first, so nothing is read out behind the lock. */
+  function lockNow() {
+    if (locked || !lockInfo().on) return;
+    if (cur === 'call') endCall(); else if (cur === 'talk') leaveTalk();
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    locked = true; bioAsked = false;
+    lockOpen('unlock');
+  }
+  function unlocked() {
+    const go = lockThen;
+    locked = false; hiddenAt = 0;
+    lockClose();
+    renderAll();
+    if (go) go();
+  }
+  const ringing = () => (cur === 'ring' || cur === 'incoming') && !document.documentElement.classList.contains('lockfront');
+  /** Asks for the fingerprint by itself, once, as soon as the PIN screen can be seen. */
+  function lockSeen() {
+    clearTimeout(seenTimer);
+    // a moment's pause, so a reminder that opened the app is on screen first and isn't covered
+    seenTimer = setTimeout(() => {
+      if (!locked || lockUi !== 'unlock' || bioAsked || phoneAsked || document.hidden || ringing()) return;
+      const i = lockInfo();
+      if (!i.bio || !i.bioReady) return;
+      bioAsked = true;
+      try { N.lockFingerprint(); } catch (e) { }
+    }, 300);
+  }
+  /** Something on a ringing reminder or Talk needs the plan: unlock first, then carry on. */
+  function needUnlock(fn) {
+    if (ring) { try { N.stopRinging(JSON.stringify(ring)); } catch (e) { } }
+    lockOpen('unlock', fn);
+    document.documentElement.classList.add('lockfront');
+    bioAsked = false;
+    lockSeen();
+  }
+  function lockBack() {
+    if (lockUi === 'password') { lockOpen('unlock', lockThen); return true; }
+    if (!locked) { lockClose(); return true; }
+    if (ring && document.documentElement.classList.contains('lockfront')) { lockThen = null; document.documentElement.classList.remove('lockfront'); return true; }
+    return false;
+  }
+  function lockWaiting(s) {
+    clearInterval(waitTimer);
+    const end = Date.now() + s * 1000;
+    const tick = () => {
+      const left = Math.ceil((end - Date.now()) / 1000);
+      if (left <= 0 || (lockUi !== 'unlock' && lockUi !== 'verify')) { clearInterval(waitTimer); if (lockUi) lockPaint(); return; }
+      lockPaint('Too many tries. Wait ' + (left > 59 ? Math.ceil(left / 60) + ' min' : left + ' s'), true);
+    };
+    tick(); waitTimer = setInterval(tick, 1000);
+  }
+  async function lockKey(k) {
+    if (lockBusy || !lockUi) return;
+    if (k === 'fp') { try { N.lockFingerprint(); } catch (e) { } return; }
+    if (k === 'del') { lockPin = lockPin.slice(0, -1); lockPaint(); return; }
+    if (lockPin.length >= 4) return;
+    lockPin += k;
+    lockPaint();
+    if (lockPin.length < 4) return;
+    const pin = lockPin, mode = lockUi;
+    lockBusy = true;
+    await new Promise((r) => setTimeout(r, 90)); // let the last dot show
+    try {
+      if (mode === 'new') { lockFirst = pin; lockUi = 'again'; lockPin = ''; lockPaint(); return; }
+      if (mode === 'again') {
+        if (pin !== lockFirst) { lockUi = 'new'; lockPin = lockFirst = ''; lockPaint("Those didn't match. Choose a PIN", true); return; }
+        if (!(await N.lockSetPin(pin))) { lockUi = 'new'; lockPin = ''; lockPaint("Couldn't save that PIN. Try again", true); return; }
+        const go = lockThen;
+        if (locked) { unlocked(); return; }
+        lockClose(); if (go) go();
+        return;
+      }
+      const r = JSON.parse(await N.lockCheck(pin));
+      lockPin = '';
+      if (r.ok) { if (mode === 'verify') { const go = lockThen; lockClose(); if (go) go(); } else unlocked(); return; }
+      if (r.wait) lockWaiting(r.wait);
+      else lockPaint('Wrong PIN. Try again', true);
+    } catch (e) { lockPin = ''; lockPaint('Something went wrong. Try again', true); } finally { lockBusy = false; }
+  }
+  function lockLink() {
+    if (lockUi !== 'unlock') { lockBack(); return; }
+    const i = lockInfo();
+    if (i.phoneLock) { phoneAsked = true; try { N.lockPhone(); } catch (e) { } return; }
+    if (syncInfo().signedIn) { clearInterval(waitTimer); lockUi = 'password'; lockPin = ''; lockPaint(); $('#lk-pw').focus(); return; }
+    lockPaint(WEB ? "Connect to the internet and reload, then try again" : "Set a screen lock on your phone first, then try again", true);
+  }
+  /** Forgot PIN without a phone screen lock: the Easy AI account password proves it's you. Nothing is deleted. */
+  async function lockPassword() {
+    const pw = $('#lk-pw').value;
+    if (!pw || lockBusy) return;
+    lockBusy = true;
+    lockPaint('Checking…');
+    try { await EasySync.signIn(syncInfo().email, pw); $('#lk-pw').value = ''; lockOpen('new', lockThen); }
+    catch (e) { lockPaint(EasySync.message(e), true); } finally { lockBusy = false; }
+  }
+  function lockSection() {
+    const i = lockInfo();
+    const row = (n, d, right) => `<div class="sr"><div><div class="n">${n}</div>${d ? `<div class="d">${d}</div>` : ''}</div>${right}</div>`;
+    const sw = (id, on, label) => `<button class="tog${on ? ' on' : ''}" role="switch" aria-checked="${!!on}" aria-label="${label}" data-lockset="${id}"></button>`;
+    const opts = [[0, 'Straight away'], [1, '1 minute'], [5, '5 minutes'], [15, '15 minutes']].map(([v, l]) => `<option value="${v}"${Number(i.after) === v ? ' selected' : ''}>${l}</option>`).join('');
+    return `<section class="sec"><h2>App lock</h2><div class="box">
+      ${row('App lock', i.on ? '' : WEB ? 'Ask for a PIN to open Easy AI' : 'Ask for your fingerprint or PIN to open Easy AI', sw('on', i.on, 'App lock'))}
+      ${i.on && !WEB ? row('Fingerprint', i.bioReady ? '' : "Add a fingerprint in your phone's settings first", sw('bio', i.bio && i.bioReady, 'Fingerprint')) : ''}
+      ${i.on ? `<div class="sr"><span class="n">Lock after leaving for</span><select class="pick" id="st-lockafter" aria-label="Lock after leaving for">${opts}</select></div>
+      <button class="sr link" data-lockset="pin"><span class="n">Change PIN</span></button>` : ''}
+      </div>${i.on ? '<p class="note">Reminders still ring and show their name while Easy AI is locked.</p>' : ''}</section>`;
+  }
+  function lockSetting(what) {
+    const i = lockInfo();
+    if (what === 'bio') {
+      if (!i.bioReady) { toast("Add a fingerprint in your phone's settings first"); return; }
+      N.lockOptions(!i.bio, i.after); renderSettings(); return;
+    }
+    if (what === 'pin') { lockOpen('verify', () => lockOpen('new', () => { renderSettings(); toast('PIN changed'); })); return; }
+    if (i.on) { lockOpen('verify', () => { N.lockOff(); renderSettings(); }); return; }
+    // there must be a way back in if the PIN is forgotten
+    if (!i.phoneLock && !syncInfo().signedIn) { toast(WEB ? 'Sign in above first, so you can get back in if you forget the PIN' : "Set a screen lock on your phone first, so you can get back in if you forget the PIN"); return; }
+    lockOpen('new', () => { const n = lockInfo(); if (n.bioReady) N.lockOptions(true, n.after); renderSettings(); toast('App lock is on'); });
+  }
+  function onHide() {
+    if (!lockInfo().on) return;
+    if (!hiddenAt) hiddenAt = Date.now();
+    document.documentElement.classList.add('curtain');
+  }
+  function onShow() {
+    document.documentElement.classList.remove('curtain');
+    if (hiddenAt && Date.now() - hiddenAt >= Number(lockInfo().after) * 60000) lockNow();
+    hiddenAt = 0;
+    if (locked) { if (lockUi === 'unlock' && !lockThen) bioAsked = false; lockSeen(); }
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) onHide(); else onShow(); });
+  document.addEventListener('keydown', (e) => {
+    if (!lockUi || ringing()) return;
+    e.stopPropagation();
+    if (lockUi === 'password') { if (e.key === 'Escape') lockBack(); else if (e.key === 'Tab' && !e.target.closest('#lock')) { e.preventDefault(); $('#lk-pw').focus(); } return; }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    e.preventDefault();
+    if (/^[0-9]$/.test(e.key)) lockKey(e.key);
+    else if (e.key === 'Backspace') lockKey('del');
+    else if (e.key === 'Escape') lockBack();
+    else if ((e.key === 'Enter' || e.key === ' ') && e.target.closest && e.target.closest('#lock button')) e.target.click();
+  }, true);
+
   window.EasyAI = {
     openRing,
+    onHide, onShow,
+    onLockAuth(kind, ok) {
+      if (kind === 'device') phoneAsked = false;
+      if (!locked || !ok) return;
+      if (kind === 'bio') unlocked();
+      else lockOpen('new', lockThen); // the phone's own lock was right: choose a new PIN
+    },
     back,
     onResume() {
       load();
@@ -3944,6 +4135,7 @@ ${planForAI()}`;
       });
     }
   }
+  lockNow();
   let mode0 = ''; try { mode0 = N.launchMode ? N.launchMode() : ''; } catch (e) { }
   show('today', false);
   if (mode0) startLaunch(mode0);
@@ -3973,7 +4165,7 @@ ${planForAI()}`;
       askClaude: (b, id) => setTimeout(() => window.EasyAI.onClaude(id, -1, '{"error":{"type":"no_key"}}'), 200),
       permissions: () => JSON.stringify({ notifications: true, exactAlarm: true, fullScreen: true, battery: false, mic: true }),
       fixPermission: () => {}, testRing: () => {}, upcoming: () => '[]', setScreen: () => {},
-      setVoice: () => {}, systemDark: () => window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches, previewSound: () => {}, launchMode: () => '', finishTalk: () => {}, isLocked: () => false,
+      setVoice: () => {}, systemDark: () => window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches, previewSound: () => {}, launchMode: () => '', finishTalk: () => {}, isLocked: () => false, lockInfo: () => '{"on":false}',
       voiceList: () => JSON.stringify({ engine: 'com.google.android.tts', current: 'en-gb-x-gbd-local', engines: [{ name: 'com.google.android.tts', label: 'Speech Services by Google' }, { name: 'com.samsung.SMT', label: 'Samsung text-to-speech engine' }],
         voices: [{ name: 'en-gb-x-gbd-local', label: 'British English · Voice A · Natural' }, { name: 'en-us-x-iol-local', label: 'American English · Voice A · Natural' }, { name: 'en-in-x-ena-local', label: 'Indian English · Voice A' }] })
     };

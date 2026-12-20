@@ -319,6 +319,22 @@
 </div>
 <div id="toast" role="status"><span id="toast-t"></span><button id="toast-undo" class="hide">Undo</button></div>
 
+<div id="lock" role="dialog" aria-modal="true" aria-labelledby="lk-sub">
+  <div class="lkin">
+    <span data-logo="56"></span>
+    <b class="lkname">Easy AI</b>
+    <div class="lkbody">
+      <p id="lk-sub" role="status"></p>
+      <div class="lkdots" id="lk-dots" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+      <div class="lkpad" id="lk-pad"></div>
+      <form class="lkform hide" id="lk-form" onsubmit="return false">
+        <input class="field" id="lk-pw" type="password" autocomplete="current-password" placeholder="Your Easy AI password" aria-label="Your Easy AI password">
+        <button class="btn" id="lk-pwgo" type="submit">Continue</button>
+      </form>
+      <button type="button" class="lklink" id="lk-link"></button>
+    </div>
+  </div>
+</div>
 <div id="welcome" role="dialog" aria-modal="true" aria-labelledby="w-title">
   <form class="wcard" onsubmit="return false" autocomplete="on">
     <span data-logo="64"></span>
