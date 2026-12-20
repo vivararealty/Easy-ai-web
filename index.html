@@ -89,6 +89,7 @@
         <div class="lprog" id="l-prog"><div class="lprogtxt"><b id="l-done"></b><span id="l-left"></span></div><div class="lbarbg"><div id="l-barfill"></div></div></div>
       </header>
       <div class="lbody">
+        <div id="l-goals"></div>
         <div id="l-links" class="hide"></div>
         <div id="l-steps"></div>
         <div class="stepadd hide" id="l-addrow">
@@ -99,7 +100,7 @@
         <div class="lmenu hide" id="l-menu"><button class="lmbtn" id="l-share" aria-label="Share this reminder"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 10.5l6.8-4M8.6 13.5l6.8 4"/></svg></button><button class="lmbtn red" id="l-delete" aria-label="Delete this reminder"></button></div>
         <div class="lfoot">
           <button class="addstep" id="l-add"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Checklist</button>
-          <button class="addstep addtitle" id="l-addtitle"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 6h14M12 6v13"/></svg>Title</button>
+          <button class="addstep addtitle" id="l-addtitle"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Title</button>
           <button class="iconbtn lmore" id="l-more" aria-label="Share or delete" aria-expanded="false" aria-controls="l-menu"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/></svg></button>
         </div>
         <p class="lhint" id="l-hint">Steps are ticked off one by one. When every step is done, the reminder is done too.</p>
@@ -110,23 +111,15 @@
   <!-- YOUR PLAN (opened by tapping "Today's plan") -->
   <section class="screen" id="s-plan">
     <div class="scroll">
-      <div class="hhead">
-        <button class="backlink" id="p-back"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg><span id="p-backlbl">Today</span></button>
-        <h1>Your plan</h1>
+      <div class="phead">
+        <button class="iconbtn" id="p-back" aria-label="Back"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+        <div><h1 id="p-title"></h1><span id="p-sub"></span></div>
       </div>
       <div class="seg" role="tablist" aria-label="Plan for a">
         <button role="tab" data-pv="day" aria-selected="false">Day</button>
         <button role="tab" data-pv="week" class="on" aria-selected="true">Week</button>
         <button role="tab" data-pv="month" aria-selected="false">Month</button>
         <button role="tab" data-pv="year" aria-selected="false">Year</button>
-      </div>
-      <div class="pperiod">
-        <div><b id="p-title"></b><span id="p-sub"></span></div>
-        <div class="arrows">
-          <button class="sq" id="p-share" aria-label="Share this plan"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 10.5l6.8-4M8.6 13.5l6.8 4"/></svg></button>
-          <button class="sq" id="p-prev" aria-label="Previous"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
-          <button class="sq" id="p-next" aria-label="Next"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
-        </div>
       </div>
       <div class="pgoal" id="p-goal"></div>
       <div class="pbody" id="p-body"></div>
@@ -303,8 +296,10 @@
     <div class="ltitle"><input id="g-title" maxlength="120" enterkeyhint="done" autocomplete="off" aria-label="Goal"><button type="button" class="qsave" id="g-ok" aria-label="Done"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>
     <span class="gperiod" id="g-period"></span>
     <div class="lprog" id="g-prog"><div class="lprogtxt"><b id="g-done"></b><span id="g-left"></span></div><div class="lbarbg"><div id="g-barfill"></div></div></div>
+    <div id="g-kids"></div>
     <div id="g-items"></div>
     <p class="lhint" id="g-hint"></p>
+    <div class="ups" id="g-ups"></div>
     <div class="lfoot"><button type="button" class="del ldel" id="g-delete">Delete goal</button></div>
   </div>
 </div>
