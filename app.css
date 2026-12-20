@@ -1045,3 +1045,24 @@ html.dark .gpop{background:#22242c}html.dark #spansheet .rmcard{background:#1b1c
 /* a tapped goal: everything else is almost invisible */
 .mut{opacity:.09;transition:opacity .15s}
 .gcard.mut{opacity:.25}
+/* a tapped goal: its reminders together on top, the rest almost invisible below */
+.rest{opacity:.09}
+.fbox{margin-bottom:14px}
+.rest .mut{opacity:1}
+.fr.wr{grid-template-columns:70px 34px minmax(0,1fr);min-height:46px;border-bottom:1px solid var(--divider)}
+.fr.wr:last-child{border-bottom:0}
+.fl{font-size:14px;font-weight:800;color:var(--ink)}
+.fr.now .fl{color:var(--blue)}
+.fr.done .fl{color:var(--faint)}
+.box.wk.fmonth{padding-top:0;padding-bottom:0}
+.fw{padding:10px 0 4px;border-bottom:1px solid var(--divider)}
+.fw:last-child{border-bottom:0}
+.fwh{display:flex;align-items:baseline;justify-content:space-between;gap:10px;font-size:16px;font-weight:800;color:var(--ink)}
+.fwh small{font-size:13px;font-weight:600;color:var(--mute)}
+.fw .fr.wr{border-bottom:0;min-height:42px}
+.fw.now{background:var(--tint);box-shadow:-40px 0 0 var(--tint),40px 0 0 var(--tint)}
+.fw.now .fwh{color:var(--blue)}
+.fw.past .fwh,.fw.past .fwh small{color:var(--faint)}
+/* with a goal tapped, only that goal and its reminders stay visible */
+.rest{opacity:.07;transition:opacity .15s}
+#p-goal.focus .gcard:not(.on):not(.menu),#p-goal.focus .gset{opacity:.1}
