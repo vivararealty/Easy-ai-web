@@ -1134,3 +1134,8 @@ html.dark .tl{border-color:#38506e}
 .sbt.on .star{fill:#e0a526;stroke:#e0a526}
 #s-plan .bgh{margin-left:16px}
 #p-body .pickp{margin-left:16px}
+.gplus{display:flex;align-items:center;justify-content:center;color:var(--blue)}
+.gl .agi{width:44px;height:44px;display:flex;align-items:center;justify-content:center;justify-self:end;color:var(--blue)}
+.gl.done .chk span{background:var(--blue);border-color:var(--blue);color:#fff}
+.gl.done .chk svg{stroke:#fff;visibility:visible}
+html.dark .gl.done .chk svg{stroke:#0d1622}

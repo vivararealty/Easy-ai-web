@@ -1116,9 +1116,10 @@
     const soon = (x) => goalPeriod(x.key)[0] > td, over = (x) => goalPeriod(x.key)[1] < td;
     const row = (x, i, when) => {
       const c = goalCount(x.key, x.g), done = goalIsDone(x.key, x.g), id = esc(x.g.id), name = esc(x.g.t), up = topNames([x.g]);
-      const right = c.total && !done ? `<button class="chk" data-goal="${id}" aria-label="Open goal: ${name}"><span class="ringwrap">${ringSvg(c.done, c.total)}</span></button>`
+      const right = byGoals(x.key) && !c.total && !done ? (over(x) ? '<span></span>' : `<button class="agi" data-gaddto="${id}" aria-label="Add a monthly or weekly goal for ${name}">${ICON_ADD}</button>`)
+        : c.total && !done ? `<button class="chk" data-goal="${id}" aria-label="Open goal: ${name}"><span class="ringwrap">${ringSvg(c.done, c.total)}</span></button>`
         : `<button class="chk" ${c.total ? `data-goal="${id}" aria-label="Open goal: ${name}"` : `data-goaldone="${id}" role="checkbox" aria-checked="${done}" aria-label="Goal reached: ${name}"`}><span>${done ? ICON_CHECK : ''}</span></button>`;
-      const meta = [when || x.key[0] === 's' ? esc(goalKeyLabel(x.key)) : '', up ? 'For ' + esc(up) : '', c.total ? `${c.done} of ${c.total} done` : ''].filter(Boolean).join(' · ');
+      const meta = [when || x.key[0] === 's' ? esc(goalKeyLabel(x.key)) : '', up ? 'For ' + esc(up) : '', c.total ? countText(x.key, c) : byGoals(x.key) && !done && !over(x) ? NEEDS : ''].filter(Boolean).join(' · ');
       return `<div class="gl${done ? ' done' : ''}"><button class="tibtn" data-goal="${id}" aria-label="Open ${KIND[x.key[0]].toLowerCase()}: ${name}"><i class="gno">${i + 1}</i><span><span class="ti">${name}</span>${meta ? `<span class="meta">${meta}</span>` : ''}</span></button>${right}</div>`;
     };
     const part = (title, list, when) => (list.length ? `<h2 class="bgh">${title}</h2><div class="box glb${title === 'Past' ? ' old' : ''}">${list.map((x, i) => row(x, i, when)).join('')}</div>` : '');
@@ -1136,7 +1137,7 @@
   /** How far along a goal is: each linked reminder counts as done or not, and each smaller goal that feeds it counts by its own progress. */
   function pctOf(key, g, depth) {
     if (goalIsDone(key, g)) return 100;
-    const it = goalItems(key, g), kids = (depth || 0) < 4 ? smallerGoals(key, g.id) : [];
+    const it = byGoals(key) ? [] : goalItems(key, g), kids = (depth || 0) < 4 ? smallerGoals(key, g.id) : [];
     const n = it.length + kids.length;
     if (!n) return 0;
     const sum = it.filter((x) => isDone(x.t, x.k)).length + kids.reduce((s2, x) => s2 + pctOf(x.key, x.g, (depth || 0) + 1) / 100, 0);
@@ -1626,12 +1627,17 @@
     });
     return out.sort((x, y) => (x.k + (x.t.time || '99:99')).localeCompare(y.k + (y.t.time || '99:99')));
   }
+  /** The one rule: reminders finish weekly and monthly goals, and those finish the big ones (a year, or several months).
+      A big goal is never ticked by hand and never holds reminders itself. */
+  const byGoals = (key) => /^[ys]/.test(key);
+  const countText = (key, c) => `${c.done} of ${c.total} ${byGoals(key) ? (c.total === 1 ? 'goal' : 'goals') + ' reached' : 'done'}`;
+  const NEEDS = 'Add a monthly or weekly goal to reach it';
   function goalCount(key, g) {
-    const it = goalItems(key, g), kids = smallerGoals(key, g.id);
+    const it = byGoals(key) ? [] : goalItems(key, g), kids = smallerGoals(key, g.id);
     return { total: it.length + kids.length, done: it.filter((x) => isDone(x.t, x.k)).length + kids.filter((x) => goalIsDone(x.key, x.g)).length };
   }
   /** Done when every linked reminder is done; a goal with none is ticked by hand. */
-  function goalIsDone(key, g) { const c = goalCount(key, g); return c.total ? c.done === c.total : !!g.done; }
+  function goalIsDone(key, g) { const c = goalCount(key, g); return c.total ? c.done === c.total : !byGoals(key) && !!g.done; }
   function doneGoalIds() {
     const s = new Set();
     Object.entries(goalsMap()).forEach(([key, list]) => list.forEach((g) => { if (goalIsDone(key, g)) s.add(g.id); }));
@@ -1680,10 +1686,11 @@
       if (goalEdit === key + '|' + g.id) { out += goalFormHtml(key, g); return; }
       const c = goalCount(key, g), done = goalIsDone(key, g);
       const meta = c.total
-        ? `<span class="meta"><span class="mi">${ICON_LIST}${c.done} of ${c.total} done</span></span>`
-        : `<span class="ghint">${plan.view === 'week' ? 'Hold a reminder to add it' : 'Add reminders from Day or Week'}</span>`;
+        ? `<span class="meta"><span class="mi">${ICON_LIST}${countText(key, c)}</span></span>`
+        : `<span class="ghint">${byGoals(key) ? (done ? '' : NEEDS) : plan.view === 'week' ? 'Hold a reminder to add it' : 'Add reminders from Day or Week'}</span>`;
       const right = c.total
         ? `<button class="gchk" data-goal="${esc(g.id)}" aria-label="Open goal: ${c.done} of ${c.total} done"><span class="ringwrap">${done ? `<span class="gdone">${ICON_CHECK}</span>` : ringSvg(c.done, c.total)}</span></button>`
+        : byGoals(key) && !done ? `<button class="gchk gplus" data-gaddto="${esc(g.id)}" aria-label="Add a monthly or weekly goal for ${esc(g.t)}">${ICON_ADD}</button>`
         : `<button class="gchk" data-goaldone="${esc(g.id)}" role="checkbox" aria-checked="${done}" aria-label="Goal reached"><span>${done ? ICON_CHECK : ''}</span></button>`;
       const on = goalFilter === g.id;
       out += `<div class="gcard${done ? ' done' : ''}${on ? ' on' : goalFilter ? ' mut' : ''}${goalMenu === g.id ? ' menu' : ''}"><button class="gtext" data-gfocus="${esc(g.id)}" aria-pressed="${on}" aria-label="Highlight the reminders for: ${esc(g.t)}"><span class="gname">${esc(g.t)} <i class="gfor">(${esc(goalKeyLabel(key))})</i></span>${meta}${helps(g)}</button><button class="gdots" data-gdots="${esc(g.id)}" aria-label="More for ${esc(g.t)}" aria-haspopup="true" aria-expanded="${goalMenu === g.id}">${ICON_DOTS}</button>${right}${goalMenu === g.id ? `<div class="gpop" role="menu"><button role="menuitem" data-goal="${esc(g.id)}">Open goal</button><button role="menuitem" data-gedit="${esc(g.id)}">Edit</button></div>` : ''}</div>`;
@@ -1823,7 +1830,7 @@
     fitGoalName();
     $('#g-prog').classList.toggle('hide', !c.total);
     if (c.total) {
-      $('#g-done').textContent = `${c.done} of ${c.total} done`;
+      $('#g-done').textContent = countText(key, c);
       $('#g-left').textContent = c.done === c.total ? 'Goal reached' : `${c.total - c.done} left`;
       $('#g-barfill').style.width = Math.round(100 * c.done / c.total) + '%';
     }
@@ -1845,7 +1852,7 @@
         <button class="sdel" data-gunlink="${esc(t.id)}" aria-label="Take ${esc(t.title)} out of this goal"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
       </div>`;
     }).join('');
-    $('#g-hint').textContent = c.total ? '' : 'Hold a reminder in Your plan to add it to this goal.';
+    $('#g-hint').textContent = c.total ? '' : byGoals(key) ? NEEDS + '.' : 'Hold a reminder in Your plan to add it to this goal.';
   }
   /** Ticks a reminder, and says so when that finishes a goal. */
   function tickWithGoals(t, day, fromGoal) {
@@ -1863,13 +1870,12 @@
   let pickFor = null;
   function goalsForDay(k) {
     const out = [];
-    ['w:' + weekStart(k), 'm:' + k.slice(0, 7), 'y:' + k.slice(0, 4)].forEach((key) => (goalsMap()[key] || []).forEach((g) => out.push({ key, g })));
-    spanGoals(k.slice(0, 7)).forEach((x) => out.push(x));
+    ['w:' + weekStart(k), 'm:' + k.slice(0, 7)].forEach((key) => (goalsMap()[key] || []).forEach((g) => out.push({ key, g })));
     return out.sort((x, y) => goalRank(x.key) - goalRank(y.key));
   }
   function goalPick(t, day) {
     const list = goalsForDay(day);
-    if (!list.length) { toast('Add a goal at the top first, then hold a reminder to add it'); return; }
+    if (!list.length) { toast('Add a weekly or monthly goal first, then hold a reminder to add it'); return; }
     if (list.length === 1) {
       const { key, g } = list[0], had = (g.links || []).includes(t.id);
       linkGoal(key, g.id, t.id, !had);
@@ -2860,6 +2866,7 @@
       Gives the same result every time, so it isn't saved here: it goes out with the next real change. */
   function dayGoalsToPriorities() {
     const G = goalsMap(), td = today();
+    Object.keys(G).forEach((k) => { if (byGoals(k)) G[k].forEach((g) => { g.links = []; g.done = false; }); });
     const keys = Object.keys(G).filter((k) => k[0] === 'd' && k.slice(2) >= td && G[k].length);
     if (!keys.length) return;
     keys.forEach((key) => {
@@ -2871,7 +2878,7 @@
           const t = { id: 'p' + g.id, title: g.t, date: k, time: null, remind: null, repeat: null, notes: '', done: !!g.done, doneDates: [], skipDates: [], star: true, created: 1 };
           S.tasks.push(t); ts = [t];
         }
-        (g.up || []).forEach((id) => { const f = findGoal(id); if (f) f.g.links = [...new Set((f.g.links || []).concat(ts.map((t) => t.id)))]; });
+        (g.up || []).forEach((id) => { const f = findGoal(id); if (f && !byGoals(f.key)) f.g.links = [...new Set((f.g.links || []).concat(ts.map((t) => t.id)))]; });
       });
       delete G[key];
     });
@@ -3781,7 +3788,7 @@ ${planForAI()}`;
     if (ds.lockset) { lockSetting(ds.lockset); return; }
     if (ds.galltype) { setGoalPeriod(periodKeys(ds.galltype, goalParent)[0]); return; }
     if (ds.gallkey) { setGoalPeriod(ds.gallkey); return; }
-    if (ds.gaddto) { startAllGoal(ds.gaddto); return; }
+    if (ds.gaddto) { if (plan.view !== 'all') { planStep(); plan.view = 'all'; } startAllGoal(ds.gaddto); return; }
     if (ds.glink) { openConnect(ds.glink); return; }
     if (ds.gconnect) { const f = pickFor && findGoal(pickFor.gid), up = ds.gconnect; if (f) { editGoals((G) => { const g = G[f.key].find((x) => x.id === f.g.id); g.up = g.up.includes(up) ? g.up.filter((x) => x !== up) : g.up.concat(up); }); renderGoalPick(); } return; }
     if (ds.mall) { if (monthOpen.weeks.has(ds.mall)) monthOpen.weeks.delete(ds.mall); else monthOpen.weeks.add(ds.mall); renderPlan(); return; }
