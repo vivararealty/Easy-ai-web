@@ -492,6 +492,7 @@
   const wide = desk; // alias
   let base = 'today';
   function show(name, push) {
+    if (name !== 'plan') document.documentElement.classList.remove('vbprint');
     const prev = cur;
     if (push !== false && cur !== name && !['ring', 'incoming'].includes(cur)) stack.push(cur);
     cur = name;
@@ -532,6 +533,7 @@
     if ($('#movesheet').classList.contains('on')) { closeMove(); return true; }
     if ($('#quick').classList.contains('on')) { closeQuick(); return true; }
     if ($('#rowmenu').classList.contains('on')) { closeRowMenu(); return true; }
+    if ($('#vbmenu').classList.contains('on')) { closeVbMenu(); return true; }
     if (cur === 'call') { endCall(); return true; }
     if (cur === 'ring' || cur === 'incoming') return true;
     if (cur === 'talk') { leaveTalk(); return true; }
@@ -836,6 +838,7 @@
       return { title: which, sub: rangeText(s, addDays(s, 6)) + yr };
     }
     if (plan.view === 'all') return { title: 'All goals', sub: '' };
+    if (plan.view === 'vision') return { title: 'Vision board', sub: String(y) };
     if (plan.view === 'month') return { title: MON[p.getMonth()] + ' goal', sub: String(y) };
     return { title: y + ' goal', sub: '' };
   }
@@ -930,7 +933,7 @@
     return seen;
   }
   function setFocus() {
-    if (plan.view === 'all') { goalFilter = focusIds = null; return; }
+    if (plan.view === 'all' || plan.view === 'vision') { goalFilter = focusIds = null; return; }
     const key = planKey(), list = goalsMap()[key] || [], g = list.length > 1 && list.find((x) => x.id === goalFilter);
     if (!g) goalFilter = null;
     focusIds = g ? goalReach(key, g, new Set()) : null;
@@ -1000,6 +1003,330 @@
     const now = tops.filter(live), old = tops.filter((x) => !live(x)).reverse();
     return now.map((x) => `<div class="box agbox">${row(x, 0)}</div>`).join('') + (old.length ? `<h2 class="agold">Past</h2><div class="box agbox">${old.map((x) => row(x, 0)).join('')}</div>` : '');
   }
+  // ---------- vision board: a hidden view, one more swipe left from All goals ----------
+  // The year's goals as a photo collage, each with its title and a bar showing how far along it is.
+  // The screen shows the A4 page itself (pinch or + and − to zoom), and the same page prints or saves as a PDF.
+  const PLAN_VIEWS = ['day', 'week', 'month', 'year', 'all', 'vision'];
+  const ICON_PRINT = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 9V3h10v6M7 18H4v-7a2 2 0 012-2h12a2 2 0 012 2v7h-3"/><path d="M7 14h10v7H7z"/></svg>';
+  const ICON_PHOTO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3"/><circle cx="9" cy="10" r="1.8"/><path d="M21 15.5l-4.6-4.6L8 19.5"/></svg>';
+  /** How far along a goal is: each linked reminder counts as done or not, and each smaller goal that feeds it counts by its own progress. */
+  function pctOf(key, g, depth) {
+    if (goalIsDone(key, g)) return 100;
+    const it = goalItems(key, g), kids = (depth || 0) < 4 ? smallerGoals(key, g.id) : [];
+    const n = it.length + kids.length;
+    if (!n) return 0;
+    const sum = it.filter((x) => isDone(x.t, x.k)).length + kids.reduce((s2, x) => s2 + pctOf(x.key, x.g, (depth || 0) + 1) / 100, 0);
+    return Math.min(99, Math.round(100 * sum / n));
+  }
+  function visionData() {
+    const y = Number(plan.at.slice(0, 4)), key = 'y:' + y;
+    const tops = (goalsMap()[key] || []).map((g) => ({ key, g, pct: pctOf(key, g), done: goalIsDone(key, g) }));
+    const overall = tops.length ? Math.round(tops.reduce((s, x) => s + x.pct, 0) / tops.length) : 0;
+    return { y, tops, overall, reached: tops.filter((x) => x.done).length };
+  }
+
+  // the board's photos stay on this device, by goal id
+  const vbImg = {};
+  let vbDb = null;
+  function vbOpen() {
+    if (!vbDb) vbDb = new Promise((res, rej) => {
+      try { const r = indexedDB.open('easyai-vision', 1); r.onupgradeneeded = () => r.result.createObjectStore('img'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); } catch (e) { rej(e); }
+    });
+    return vbDb;
+  }
+  function vbSave(id, data) {
+    return vbOpen().then((db) => new Promise((res, rej) => {
+      const tx = db.transaction('img', 'readwrite');
+      if (data) tx.objectStore('img').put(data, id); else tx.objectStore('img').delete(id);
+      tx.oncomplete = res; tx.onerror = () => rej(tx.error);
+    }));
+  }
+  vbOpen().then((db) => new Promise((res) => {
+    const req = db.transaction('img', 'readonly').objectStore('img').openCursor();
+    req.onsuccess = () => { const c = req.result; if (c) { vbImg[c.key] = c.value; c.continue(); } else res(); };
+    req.onerror = () => res();
+  })).then(() => { if (cur === 'plan' && plan.view === 'vision') renderPlan(); }).catch(() => { });
+  /** A chosen photo, made small enough to keep (about 1400 px on the long side). */
+  function vbShrink(file) {
+    return new Promise((res, rej) => {
+      const url = URL.createObjectURL(file), im = new Image();
+      im.onload = () => {
+        const k = Math.min(1, 1400 / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(im.naturalWidth * k)); c.height = Math.max(1, Math.round(im.naturalHeight * k));
+        c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        res(c.toDataURL('image/jpeg', 0.84));
+      };
+      im.onerror = () => { URL.revokeObjectURL(url); rej(new Error('not a photo')); };
+      im.src = url;
+    });
+  }
+  let vbFor = null;
+  function vbPick(id) { vbFor = id; const f = $('#vb-file'); f.value = ''; f.click(); }
+  $('#vb-file').addEventListener('change', (e) => {
+    const file = e.target.files && e.target.files[0], id = vbFor;
+    vbFor = null;
+    if (!file || !id) return;
+    vbShrink(file).then((d) => {
+      vbImg[id] = d;
+      renderPlan();
+      vbSave(id, d).catch(() => toast("Couldn't keep that photo on this device"));
+    }, () => toast("That photo didn't open. Try another one"));
+  });
+  function vbRemove(id) {
+    const old = vbImg[id];
+    if (!old) return;
+    delete vbImg[id];
+    vbSave(id, null).catch(() => { });
+    renderPlan();
+    toast('Photo removed', false, { label: 'Undo', fn: () => { vbImg[id] = old; vbSave(id, old).catch(() => { }); renderPlan(); } });
+  }
+  // ---------- the collage ----------
+  // Words on the board: the person's own (Settings › vision › year › key), else these.
+  const VB_WORDS = {
+    motto: 'One step at a time.',
+    q1: 'Dream it. Plan it. Do it.',
+    q2: 'Small steps every day add up to big things.\n\nShow up, even when it is hard.',
+    q3: 'Done is better than perfect.',
+    s1: 'Every small win counts.',
+    s2: "Keep going. You're closer than you think.",
+    hand: 'Believe in yourself',
+    f1: 'Make it happen.', f2: 'Be proud of how far you have come.', f3: 'Stay consistent.', f4: 'Progress, not perfection.',
+    f5: 'What you do today builds your tomorrow.', f6: 'Trust the process.', f7: 'Start where you are.'
+  };
+  const vbWord = (y, k) => { const w = ((S.settings.vision || {})[y] || {})[k]; return typeof w === 'string' && w.trim() ? w : VB_WORDS[k] || ''; };
+  function setVbWord(y, k, text) {
+    const V = JSON.parse(JSON.stringify(S.settings.vision || {})), t = String(text || '').replace(/\r/g, '').trim().slice(0, 220);
+    V[y] = V[y] || {};
+    if (t && t !== VB_WORDS[k]) V[y][k] = t; else delete V[y][k];
+    if (!Object.keys(V[y]).length) delete V[y];
+    S.settings.vision = V;
+    save();
+    renderPlan();
+  }
+  // Pieces placed by hand on the page, in mm inside the margins (194 × 276), drawn in this order.
+  // Goals fill the photo spots by n (1 is the biggest); a spot with no goal holds words, or a photo with words on it.
+  const VB_T4 = [
+    { k: 'goal', n: 1, x: 0, y: 0, w: 106, h: 124, r: -0.8, tape: 'tl' },
+    { k: 'card', key: 'q1', st: 'caps', x: 104, y: 5, w: 90, h: 60, r: 1.3 },
+    { k: 'goal', n: 2, x: 108, y: 68, w: 86, h: 104, r: 0.7, tape: 'tr' },
+    { k: 'stmt', x: 0, y: 128, w: 106, h: 77, r: 0 },
+    { k: 'card', key: 'q2', st: 'type', x: 111, y: 176, w: 83, h: 44, r: -1.2 },
+    { k: 'goal', n: 3, x: 0, y: 207, w: 72, h: 69, r: 0.5 },
+    { k: 'goal', n: 4, x: 70, y: 213, w: 63, h: 63, r: -0.6, tape: 'tr' },
+    { k: 'card', key: 'q3', st: 'type', x: 134, y: 222, w: 60, h: 54, r: 1.1 },
+    { k: 'strip', key: 's1', x: 60, y: 63, w: 110, h: 7.5, r: -5 },
+    { k: 'hand', key: 'hand', x: 5, y: 202, w: 62, h: 13, r: -3 }
+  ];
+  const VB_T7 = [
+    { k: 'card', key: 'q1', st: 'caps', x: 0, y: 0, w: 56, h: 92, r: -1.2 },
+    { k: 'goal', n: 2, x: 54, y: 3, w: 78, h: 60, r: 0.6, tape: 'tl' },
+    { k: 'goal', n: 1, x: 134, y: 0, w: 60, h: 106, r: 1.1 },
+    { k: 'goal', n: 5, x: 0, y: 96, w: 50, h: 82, r: 0 },
+    { k: 'stmt', x: 48, y: 70, w: 86, h: 110, r: 0 },
+    { k: 'card', key: 'q2', st: 'type', x: 138, y: 109, w: 56, h: 79, r: 1.4 },
+    { k: 'goal', n: 3, x: 0, y: 182, w: 50, h: 94, r: 0 },
+    { k: 'goal', n: 7, x: 49, y: 214, w: 48, h: 62, r: 0 },
+    { k: 'card', key: 'q3', st: 'type', x: 52, y: 184, w: 43, h: 35, r: -1.8 },
+    { k: 'goal', n: 4, x: 96, y: 187, w: 50, h: 89, r: 0, tape: 'tr' },
+    { k: 'goal', n: 6, x: 145, y: 193, w: 49, h: 83, r: 0 },
+    { k: 'strip', key: 's1', x: 14, y: 65, w: 96, h: 7.5, r: -5 },
+    { k: 'strip', key: 's2', x: 92, y: 181, w: 102, h: 7.5, r: 0.5 },
+    { k: 'hand', key: 'hand', x: 1, y: 175, w: 60, h: 13, r: -2.5 }
+  ];
+  /** More than 7 goals: the title across the top, then every goal's photo packed below. */
+  function vbBigLayout(cnt) {
+    const cols = cnt <= 9 ? 3 : 4, rows = Math.ceil(cnt / cols), extra = rows > 1 ? cols * rows - cnt : 0, gap = 2.5;
+    const top = 66, cw = (194 - gap * (cols - 1)) / cols, rh = (276 - top - gap * (rows - 1)) / rows;
+    const used = [], out = [{ k: 'stmt', wide: true, x: 0, y: 0, w: 194, h: 58, r: 0 }];
+    const free = (c, r0) => !used.some((u) => u[0] === c && u[1] === r0);
+    let n = 1;
+    for (let r0 = 0; r0 < rows; r0++) for (let c = 0; c < cols; c++) {
+      if (!free(c, r0) || n > cnt) continue;
+      const tall = n <= extra && r0 + 1 < rows;
+      used.push([c, r0]); if (tall) used.push([c, r0 + 1]);
+      out.push({ k: 'goal', n, x: c * (cw + gap), y: top + r0 * (rh + gap), w: cw, h: tall ? rh * 2 + gap : rh, r: [-0.8, 0.6, -0.3, 0.9, -0.6, 0.4][n % 6], tape: n % 4 === 1 ? 'tl' : n % 4 === 3 ? 'tr' : '' });
+      n++;
+    }
+    out.push({ k: 'hand', key: 'hand', x: 128, y: 52, w: 62, h: 13, r: -2.5 });
+    return out;
+  }
+  const vbText = (s) => esc(s).replace(/\n/g, '<br>');
+  const vbPos = (p) => `left:${p.x}mm;top:${p.y}mm;width:${p.w}mm;height:${p.h}mm${p.r ? `;transform:rotate(${p.r}deg)` : ''}`;
+  const vbTape = (p) => p.tape ? `<i class="vtape ${p.tape}" aria-hidden="true"></i>` : '';
+  /** The A4 page as a collage. screen: pieces are buttons you can tap. */
+  function vbSheet(v, screen) {
+    const y = v.y, name = (S.settings.name || '').trim(), n = new Date(), cnt = v.tops.length;
+    const layout = cnt <= 4 ? VB_T4 : cnt <= 7 ? VB_T7 : vbBigLayout(cnt);
+    const B = (cls, data, label, style, inner) => screen
+      ? `<button type="button" class="vbx ${cls}" ${data} aria-label="${esc(label)}" style="${style}">${inner}</button>`
+      : `<div class="vbx ${cls}" style="${style}">${inner}</div>`;
+    const add = screen ? `<span class="vbp-add">${ICON_PHOTO}Add a photo</span>` : '';
+    const pieces = layout.map((p) => {
+      const pos = vbPos(p), size = p.w * p.h > 9000 ? 'lg' : p.w * p.h < 3600 ? 'sm' : 'md';
+      if (p.k === 'goal') {
+        const x = v.tops[p.n - 1];
+        if (!x) { // a spot with no goal: words, or a photo with words on it
+          const key = 'f' + p.n, img = vbImg[`free:${y}:${key}`], st = p.n % 2 ? 'caps' : 'type';
+          return B(`vb-card ${img ? 'over' : st} ${size}`, `data-vbword="${key}"`, 'Words: ' + vbWord(y, key), pos, `${img ? `<img src="${img}" alt="">` : ''}<span class="vbw">${vbText(vbWord(y, key))}</span>${vbTape(p)}`);
+        }
+        const img = vbImg[x.g.id];
+        return B(`vb-photo ${size}${img ? '' : ' nophoto'}`, `data-vbtile="${esc(x.g.id)}"`, `${x.g.t}, ${x.done ? 'reached' : x.pct + ' percent'}. ${img ? 'Photo options' : 'Add a photo'}`, pos,
+          `${img ? `<img src="${img}" alt="">` : add}<span class="vbl"><span class="vbl-t">${esc(x.g.t)}</span><span class="vbl-p"><span class="vbl-bar"><i style="width:${x.pct}%"></i></span><b>${x.done ? ICON_CHECK + 'Reached' : x.pct + '%'}</b></span></span>${vbTape(p)}`);
+      }
+      if (p.k === 'stmt') return B(`vb-stmt${p.wide ? ' wide' : ''}`, 'data-vbword="motto"', 'Your words for the year', pos,
+        `<span class="vbs-head"><span class="vbs-k">${name ? esc(name) + "'s vision board" : 'Vision board'}</span><span class="vbs-y">${y}</span></span><span class="vbs-body"><span class="vbs-m vbw">${vbText(vbWord(y, 'motto'))}</span><span class="vbs-p"><span class="vbs-bar"><i style="width:${v.overall}%"></i></span><b>${v.overall}%</b></span><span class="vbs-r">of the way · ${v.reached} of ${cnt} ${cnt === 1 ? 'goal' : 'goals'} reached</span></span>`);
+      const cls = p.k === 'card' ? `vb-card ${p.st} ${size}` : p.k === 'strip' ? 'vb-strip' : 'vb-hand';
+      return B(cls, `data-vbword="${p.key}"`, 'Words: ' + vbWord(y, p.key), pos, `<span class="vbw">${vbText(vbWord(y, p.key))}</span>`);
+    }).join('');
+    return `<div class="vbp"><div class="vbc">${pieces}</div><footer class="vbp-foot">Made with Easy AI · ${n.getDate()} ${MON[n.getMonth()]} ${n.getFullYear()}</footer></div>`;
+  }
+  /** Shrinks words until they fit their card. */
+  function vbFitText(root) {
+    (root || document).querySelectorAll('.vbp .vbw').forEach((el) => {
+      el.style.fontSize = '';
+      let fs = parseFloat(getComputedStyle(el).fontSize), i = 0;
+      const over = () => el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1;
+      while (over() && i++ < 24 && fs > 5) { fs *= 0.92; el.style.fontSize = fs + 'px'; }
+    });
+  }
+  function visionHtml() {
+    const v = visionData(), ny = new Date().getFullYear(), to = v.y === ny ? ny + 1 : ny;
+    const yearBtn = `<button class="gset slim" data-pyear="${to}">${to > v.y ? 'See ' + to + ' ›' : '‹ Back to ' + to}</button>`;
+    if (!v.tops.length) return `<div class="vb-empty"><b>Your ${v.y} vision board</b>Add a year goal in All goals. Each one shows here with a photo you choose and how far along it is.</div>${yearBtn}`;
+    return `<div class="vb-stage" id="vb-stage"><div class="vb-size" id="vb-size">${vbSheet(v, true)}</div></div>
+      <div class="vb-tools"><div class="vb-zoom" role="group" aria-label="Zoom"><button type="button" data-vbz="out" aria-label="Zoom out">−</button><button type="button" data-vbz="fit" id="vb-zl" aria-label="Show the whole page">Fit</button><button type="button" data-vbz="in" aria-label="Zoom in">+</button></div><button class="btn ghost" id="p-vbprint">${ICON_PRINT}Print or save as PDF</button></div>${yearBtn}`;
+  }
+  // tap a piece: a goal's photo, or words (and, on a spot with no goal, a photo behind them)
+  let vbMenuFor = null;
+  function openVbMenu(kind, id) {
+    const y = plan.at.slice(0, 4);
+    let html = '';
+    if (kind === 'goal') {
+      const f = findGoal(id);
+      if (!f) return;
+      $('#vbm-title').textContent = f.g.t;
+      html = `<button type="button" data-vbm="photo">Change photo</button><button type="button" data-vbm="open">Open goal</button><button type="button" class="danger" data-vbm="remove">Remove photo</button>`;
+    } else {
+      const free = /^f\d$/.test(id), img = free && vbImg[`free:${y}:${id}`];
+      $('#vbm-title').textContent = id === 'motto' ? 'Your words for ' + y : 'Words on your board';
+      html = `<textarea id="vbm-text" rows="${/^(s\d|hand)$/.test(id) ? 2 : 4}" maxlength="220" aria-label="Words" placeholder="${esc(VB_WORDS[id] || '')}"></textarea><button type="button" class="gpdone" data-vbm="save">Save</button>`
+        + (free ? `<button type="button" data-vbm="photo">${img ? 'Change photo' : 'Add a photo behind the words'}</button>${img ? '<button type="button" class="danger" data-vbm="remove">Remove photo</button>' : ''}` : '');
+    }
+    vbMenuFor = { kind, id, y };
+    $('#vbm-body').innerHTML = html;
+    if (kind !== 'goal') $('#vbm-text').value = vbWord(y, id);
+    $('#toast').classList.remove('on');
+    $('#vbmenu').classList.add('on');
+  }
+  function closeVbMenu() { $('#vbmenu').classList.remove('on'); vbMenuFor = null; }
+  function vbMenuDo(what) {
+    const m = vbMenuFor;
+    if (!m) return;
+    const photoKey = m.kind === 'goal' ? m.id : `free:${m.y}:${m.id}`;
+    const text = what === 'save' && $('#vbm-text') ? $('#vbm-text').value : null;
+    closeVbMenu();
+    if (what === 'photo') vbPick(photoKey);
+    else if (what === 'open') openGoal(m.id);
+    else if (what === 'remove') vbRemove(photoKey);
+    else if (what === 'save') setVbWord(m.y, m.id, text);
+  }
+
+  // zoom: 1 is the whole page on screen, up to 4 times that
+  const A4W = 793.7, A4H = 1122.5; // 210 × 297 mm at 96 px to the inch
+  let vbZ = 1;
+  function vbFit() {
+    const st = $('#vb-stage');
+    if (!st) return 1;
+    const cs = getComputedStyle(st), w = st.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    return Math.min(w / A4W, Math.max(300, innerHeight - 200) / A4H);
+  }
+  /** Sizes the page for the zoom; keep = a point on the page that stays under the same spot on screen. */
+  function vbApply(keep) {
+    const st = $('#vb-stage'), sz = $('#vb-size');
+    if (!st || !sz) return;
+    const f = vbFit(), s = f * vbZ, cs = getComputedStyle(st);
+    st.style.height = Math.round(A4H * f + parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom)) + 'px';
+    sz.style.width = A4W * s + 'px';
+    sz.style.height = A4H * s + 'px';
+    sz.firstElementChild.style.transform = `scale(${s})`;
+    st.classList.toggle('zoomed', vbZ > 1.001);
+    const zl = $('#vb-zl');
+    if (zl) zl.textContent = vbZ > 1.001 ? Math.round(vbZ * 100) + '%' : 'Fit';
+    if (keep) { st.scrollLeft = keep.x * s + sz.offsetLeft - keep.cx; st.scrollTop = keep.y * s + sz.offsetTop - keep.cy; }
+  }
+  function vbZoomTo(z, cx, cy) {
+    const st = $('#vb-stage'), sz = $('#vb-size');
+    if (!st || !sz) return;
+    const r = st.getBoundingClientRect(), p = sz.getBoundingClientRect(), s = vbFit() * vbZ;
+    if (cx == null) { cx = r.left + r.width / 2; cy = r.top + r.height / 2; }
+    vbZ = Math.max(1, Math.min(4, z));
+    vbApply({ x: (cx - p.left) / s, y: (cy - p.top) / s, cx: cx - r.left - st.clientLeft, cy: cy - r.top - st.clientTop });
+  }
+  // two fingers pinch; when zoomed in, one finger (or the mouse) moves the page around
+  let vbPinch = null, vbPan = null;
+  const vbQuiet = () => { suppressClick = true; setTimeout(() => { suppressClick = false; }, 350); };
+  document.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 2 || !e.target.closest || !e.target.closest('#vb-stage')) return;
+    const [a, b] = e.touches;
+    vbPinch = { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1, z: vbZ };
+    vbPan = null; swipeState = null; clearTimeout(pressTimer);
+  }, { passive: true });
+  document.addEventListener('touchmove', (e) => {
+    if (!vbPinch || e.touches.length !== 2) return;
+    if (e.cancelable) e.preventDefault();
+    const [a, b] = e.touches;
+    vbZoomTo(vbPinch.z * Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) / vbPinch.d, (a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2);
+  }, { passive: false });
+  document.addEventListener('touchend', (e) => { if (vbPinch && e.touches.length < 2) { vbPinch = null; vbQuiet(); } }, { passive: true });
+  document.addEventListener('pointerdown', (e) => {
+    const st = e.target.closest && e.target.closest('#vb-stage.zoomed');
+    vbPan = st && !vbPinch && e.button === 0 ? { id: e.pointerId, x: e.clientX, y: e.clientY, l: st.scrollLeft, t: st.scrollTop, moved: false } : null;
+  }, true);
+  document.addEventListener('pointermove', (e) => {
+    const p = vbPan, st = $('#vb-stage');
+    if (!p || e.pointerId !== p.id || vbPinch || !st) return;
+    const dx = e.clientX - p.x, dy = e.clientY - p.y;
+    if (!p.moved && Math.hypot(dx, dy) < 6) return;
+    p.moved = true;
+    st.scrollLeft = p.l - dx;
+    st.scrollTop = p.t - dy;
+  }, true);
+  const vbPanEnd = (e) => { if (vbPan && e.pointerId === vbPan.id) { if (vbPan.moved) vbQuiet(); vbPan = null; } };
+  document.addEventListener('pointerup', vbPanEnd, true);
+  document.addEventListener('pointercancel', vbPanEnd, true);
+  window.addEventListener('resize', () => { if (cur === 'plan' && plan.view === 'vision') vbApply(); });
+
+  /** The page to print is the one on screen, words already fitted. */
+  function vbPrintCopy() { const sz = $('#vb-size'); $('#vbprint').innerHTML = sz ? sz.innerHTML : vbSheet(visionData(), false); }
+  function printVision() {
+    vbPrintCopy();
+    document.documentElement.classList.add('vbprint');
+    const title = 'Vision board ' + plan.at.slice(0, 4);
+    try { if (!WEB && N.print) { N.print(title); return; } } catch (e) { }
+    const old = document.title;
+    document.title = title; // the name a saved PDF gets
+    setTimeout(() => { try { window.print(); } catch (e) { } document.title = old; }, 60);
+  }
+  window.addEventListener('beforeprint', () => { if (cur === 'plan' && plan.view === 'vision') vbPrintCopy(); });
+  // two-finger swipe on a trackpad moves between the views too, like a finger swipe; on the board, pinch (or Ctrl + scroll) zooms
+  let wheelX = 0, wheelAt = 0, wheelLast = 0;
+  document.getElementById('s-plan').addEventListener('wheel', (e) => {
+    const onBoard = e.target.closest && e.target.closest('#vb-stage');
+    if (onBoard && e.ctrlKey) { e.preventDefault(); vbZoomTo(vbZ * Math.exp(-Math.max(-40, Math.min(40, e.deltaY)) * 0.01), e.clientX, e.clientY); return; }
+    if (onBoard && vbZ > 1.001) return; // zoomed in: scrolling moves the page
+    if (Math.abs(e.deltaX) <= Math.abs(e.deltaY) * 1.5) return;
+    e.preventDefault();
+    const now = Date.now();
+    if (now - wheelLast > 300) wheelX = 0;
+    wheelLast = now;
+    if (now - wheelAt < 700) return;
+    wheelX += e.deltaX;
+    if (Math.abs(wheelX) < 80) return;
+    const nv = PLAN_VIEWS[PLAN_VIEWS.indexOf(plan.view) + (wheelX > 0 ? 1 : -1)];
+    wheelX = 0; wheelAt = now;
+    if (nv) { planView(nv); scrollPlanTop(); }
+  }, { passive: false });
   function openConnect(id) {
     if (!findGoal(id)) return;
     pickFor = { gid: id };
@@ -1009,17 +1336,27 @@
   }
   function renderPlan() {
     setFocus();
-    const all = plan.view === 'all';
+    const all = plan.view === 'all', vb = plan.view === 'vision';
     const typing = goalEdit && $('#p-goalin') ? $('#p-goalin').value : null;
+    document.documentElement.classList.toggle('vbprint', vb);
     const h = planHead();
     $$('[data-pv]').forEach((b) => { const on = b.dataset.pv === plan.view; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
     $('#p-title').textContent = h.title;
     $('#p-sub').textContent = h.sub;
-    $('#p-goal').innerHTML = all ? allFormHtml() : goalsHtml(h);
-    $('#p-body').innerHTML = all ? allGoalsHtml() : plan.view === 'day' ? planDayHtml() : plan.view === 'week' ? planWeekHtml() : plan.view === 'month' ? planMonthHtml() : planYearHtml();
+    $('#p-goal').innerHTML = vb ? '' : all ? allFormHtml() : goalsHtml(h);
+    $('#p-body').classList.toggle('vb', vb);
+    const oldStage = $('#vb-stage'), keepL = oldStage ? oldStage.scrollLeft : 0, keepT = oldStage ? oldStage.scrollTop : 0;
+    $('#p-body').innerHTML = vb ? visionHtml() : all ? allGoalsHtml() : plan.view === 'day' ? planDayHtml() : plan.view === 'week' ? planWeekHtml() : plan.view === 'month' ? planMonthHtml() : planYearHtml();
     if (focusIds) $$('#p-body .row').forEach((r) => { const b = r.querySelector('[data-edit]'); if (b && !focusIds.has(b.dataset.edit)) r.classList.add('mut'); });
     $('#p-body').classList.toggle('pastday', plan.view === 'day' && plan.at < today());
     $('#p-sub').classList.toggle('hide', !h.sub);
+    if (vb) {
+      vbApply();
+      const st = $('#vb-stage');
+      if (st && oldStage) { st.scrollLeft = keepL; st.scrollTop = keepT; }
+      vbFitText($('#vb-size'));
+      if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (plan.view === 'vision') vbFitText($('#vb-size')); });
+    }
     if (typing !== null && $('#p-goalin')) { $('#p-goalin').value = typing; $('#p-goalin').focus(); }
     fitMonth();
   }
@@ -1034,6 +1371,7 @@
   /** Is day k inside the period the plan is showing? */
   function planHas(k) {
     if (plan.view === 'all') return true;
+    if (plan.view === 'vision') return plan.at.slice(0, 4) === k.slice(0, 4);
     const a = plan.at;
     if (plan.view === 'day') return a === k;
     if (plan.view === 'week') return weekStart(a) === weekStart(k);
@@ -1044,12 +1382,16 @@
     const td = today();
     if (plan.view === v) { if (!planHas(td)) { plan.at = td; goalEdit = null; renderPlan(); scrollPlanTop(); } return; }
     if (planHas(td)) plan.at = td;
+    // the vision board opens on the year that has year goals: in December that may be next year
+    if (v === 'vision') vbZ = 1;
+    if (v === 'vision') { const y = Number(plan.at.slice(0, 4)), G = goalsMap(); if (!(G['y:' + y] || []).length && (G['y:' + (y + 1)] || []).length) plan.at = (y + 1) + '-01-01'; }
     plan.view = v;
     goalEdit = null;
     renderPlan();
   }
   function planShift(n) {
     if (plan.view === 'all') return;
+    if (plan.view === 'vision') { plan.at = (Number(plan.at.slice(0, 4)) + n) + '-01-01'; renderPlan(); scrollPlanTop(); return; }
     const p = parse(plan.at), td = today();
     if (plan.view === 'day') plan.at = addDays(plan.at, n);
     else if (plan.view === 'week') plan.at = addDays(weekStart(plan.at), 7 * n);
@@ -1709,7 +2051,7 @@
   // ---------- swipe left/right: anywhere in the reminders area changes day, on the month grid changes month ----------
   let swipeState = null, suppressClick = false;
   document.addEventListener('pointerdown', (e) => {
-    if (e.target.closest('input,select,textarea,.wheel,#quick,#sheet,#movesheet,#rowmenu,#s-list')) { swipeState = null; return; }
+    if (e.target.closest('input,select,textarea,.wheel,#quick,#sheet,#movesheet,#rowmenu,#vbmenu,#vb-stage.zoomed,#s-list')) { swipeState = null; return; }
     const month = e.target.closest('#c-grid,#c-year,.calhead');
     const list = month ? null : e.target.closest('#s-today .plan,#s-today .top,#c-plan');
     const inPlan = !month && e.target.closest('#s-plan .scroll');
@@ -1735,7 +2077,7 @@
     suppressClick = true;
     setTimeout(() => { suppressClick = false; }, 350);
     let go = Math.abs(st.dx) > 60 ? (st.dx < 0 ? 1 : -1) : 0;
-    const VIEWS = ['day', 'week', 'month', 'year', 'all'], nv = st.plan && VIEWS[VIEWS.indexOf(plan.view) + go];
+    const nv = st.plan && PLAN_VIEWS[PLAN_VIEWS.indexOf(plan.view) + go];
     if (st.plan && !nv) go = 0;
     st.list.style.transition = 'transform .16s ease, opacity .16s ease';
     if (!go) { st.list.style.transform = ''; st.list.style.opacity = ''; return; }
@@ -3155,6 +3497,10 @@ ${planForAI()}`;
     if (ds.hf) { hFilter = ds.hf; renderHistory(); return; }
     if (ds.pv) { planView(ds.pv); return; }
     if (ds.goal) { openGoal(ds.goal); return; }
+    if (ds.vbtile) { if (vbImg[ds.vbtile]) openVbMenu('goal', ds.vbtile); else vbPick(ds.vbtile); return; }
+    if (ds.vbword) { openVbMenu('word', ds.vbword); return; }
+    if (ds.vbm) { vbMenuDo(ds.vbm); return; }
+    if (ds.vbz) { vbZoomTo(ds.vbz === 'fit' ? 1 : vbZ * (ds.vbz === 'in' ? 1.5 : 1 / 1.5)); return; }
     if (ds.galltype) { setGoalPeriod(periodKeys(ds.galltype, goalParent)[0]); return; }
     if (ds.gallkey) { setGoalPeriod(ds.gallkey); return; }
     if (ds.gaddto) { startAllGoal(ds.gaddto); return; }
@@ -3287,6 +3633,7 @@ ${planForAI()}`;
       case 'st-getlink': if (WEB) openLink(GET_LINK); else shareText('Get Easy AI for Android: ' + GET_LINK, 'Easy AI'); break;
       case 'c-planlink': openPlan('calendar', selDay); break;
       case 'p-back': goBack(); break;
+      case 'p-vbprint': printVision(); break;
       case 'p-goaladd': startGoalEdit(); break;
       case 'p-goalcancel': goalEdit = null; renderPlan(); break;
       case 'p-goalsave': saveGoal(); break;
@@ -3326,6 +3673,7 @@ ${planForAI()}`;
   $('#movesheet').addEventListener('click', (e) => { if (e.target.id === 'movesheet') closeMove(); });
   $('#quick').addEventListener('click', (e) => { if (e.target.id === 'quick') closeQuick(); });
   $('#rowmenu').addEventListener('click', (e) => { if (e.target.id === 'rowmenu') closeRowMenu(); });
+  $('#vbmenu').addEventListener('click', (e) => { if (e.target.id === 'vbmenu') closeVbMenu(); });
   $('#goalsheet').addEventListener('click', (e) => { if (e.target.id === 'goalsheet') closeGoal(); });
   $('#goalpick').addEventListener('click', (e) => { if (e.target.id === 'goalpick') closeGoalPick(); });
   $('#g-title').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); closeGoal(); } });

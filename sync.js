@@ -6,7 +6,7 @@
   const cfg = window.EASYAI_FIREBASE;
   const ok = !!(cfg && cfg.apiKey && cfg.projectId && window.firebase);
   // settings that follow you between devices (voice, theme and lock-screen choices stay per device)
-  const SHARED = ['name', 'morning', 'evening', 'morningOn', 'eveningOn', 'defaultRemind', 'voiceReplies', 'greetMorning', 'greetEvening', 'tone', 'brief', 'chime', 'ringtone', 'goals'];
+  const SHARED = ['name', 'morning', 'evening', 'morningOn', 'eveningOn', 'defaultRemind', 'voiceReplies', 'greetMorning', 'greetEvening', 'tone', 'brief', 'chime', 'ringtone', 'goals', 'vision'];
 
   let auth = null, db = null, user = null, unsubTasks = null, unsubSettings = null;
   let lastTasks = {}, lastSettings = '', status = 'off', error = '', firstSnap = false, settingsSnap = false;
