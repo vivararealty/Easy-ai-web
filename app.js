@@ -535,6 +535,7 @@
     if (cur === 'call') { endCall(); return true; }
     if (cur === 'ring' || cur === 'incoming') return true;
     if (cur === 'talk') { leaveTalk(); return true; }
+    if (cur === 'list' && !$('#l-menu').classList.contains('hide')) { listMenu(false); return true; }
     if (cur === 'list' && $('#l-titleinput')) { $('#l-titleinput').blur(); return true; }
     if (cur === 'plan' && goalEdit) { goalEdit = null; renderPlan(); return true; }
     if (cur === 'list' || cur === 'history' || cur === 'plan') { goBack(); return true; }
@@ -1137,7 +1138,7 @@
     return reached.length;
   }
 
-  // long-press a reminder in Your plan: it joins a goal (elsewhere long-press still makes it a priority)
+  // long-press a reminder in Your plan: it joins a goal (hold and drag is priority or delete, everywhere)
   let pickFor = null;
   function goalsForDay(k) {
     const out = [];
@@ -1601,7 +1602,7 @@
     const editingOne = !!t;
     if (t) updateTask(t, f); else t = addTask(f);
     closeQuick();
-    commit(editingOne ? 'Updated' : 'Saved', editingOne);
+    commit(editingOne ? 'Updated' : '', editingOne);
   }
   // ---------- swipe left/right: anywhere in the reminders area changes day, on the month grid changes month ----------
   let swipeState = null, suppressClick = false;
@@ -1675,14 +1676,13 @@
   document.addEventListener('pointercancel', endSwipe, true);
   document.addEventListener('click', (e) => { if (suppressClick) { e.stopPropagation(); e.preventDefault(); } }, true);
 
-  // ---------- long-press a reminder: star it as a priority ----------
+  // ---------- priority: hold a reminder, then drag it right ----------
   let toastMore = null;
-  function toggleStar(t, day) {
+  function toggleStar(t) {
     snapshot();
     t.star = !t.star;
     if (!t.star) delete t.star;
-    commit();
-    toast(t.star ? '★ Priority' : 'No longer a priority', false, { label: 'More', fn: () => openRowMenu(t, day) });
+    commit(t.star ? 'Priority' : 'No longer a priority', true);
   }
   // ---------- the More menu: delete or edit ----------
   let menuFor = null;
@@ -1827,10 +1827,58 @@
       const t = findTask(b.dataset.move || b.dataset.edit);
       if (!t) return;
       if (b.dataset.move) openMove(t, b.dataset.day);
-      else if (b.closest('#s-plan')) goalPick(t, b.dataset.day);
-      else toggleStar(t, b.dataset.day);
+      else liftRow(b, t, e);
     }, 480);
+    pressAt = { x: e.clientX, y: e.clientY };
   });
+  // ---------- hold a reminder until it lifts, then drag: right is priority, left is delete ----------
+  let pressAt = null, lift = null;
+  const LIFT_GO = 64;
+  function liftRow(b, t, e) {
+    const row = b.closest('.row') || b, r = row.getBoundingClientRect();
+    swipeState = null;
+    const bed = document.createElement('div');
+    bed.id = 'liftbed';
+    bed.style.cssText = `left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px`;
+    bed.innerHTML = `<span class="lfi star">${ICON_STAR}</span><span class="lfi bin">${ICON_TRASH}</span><div class="lfcard"><b>${esc(stripLinks(t.title) || t.title)}</b><span>${t.time ? esc(fmt12full(t.time)) : ''}</span></div>`;
+    document.body.appendChild(bed);
+    row.style.visibility = 'hidden';
+    lift = { id: t.id, day: b.dataset.day, plan: !!b.closest('#s-plan'), row, bed, card: bed.querySelector('.lfcard'), pid: e.pointerId, x: pressAt.x, dx: 0, go: 0, far: false };
+  }
+  document.addEventListener('pointermove', (e) => {
+    if (pressAt && !lift && Math.hypot(e.clientX - pressAt.x, e.clientY - pressAt.y) > 10) clearTimeout(pressTimer);
+    if (!lift || e.pointerId !== lift.pid) return;
+    lift.dx = e.clientX - lift.x;
+    if (Math.abs(lift.dx) > 10) lift.far = true;
+    lift.card.style.transform = `translateX(${lift.dx}px)`;
+    const go = lift.dx > LIFT_GO ? 1 : lift.dx < -LIFT_GO ? -1 : 0;
+    if (go !== lift.go) {
+      lift.go = go;
+      lift.bed.classList.toggle('star', go > 0);
+      lift.bed.classList.toggle('bin', go < 0);
+      if (go) try { navigator.vibrate && navigator.vibrate(15); } catch (er) { }
+    }
+  });
+  document.addEventListener('touchmove', (e) => { if (lift && e.cancelable) e.preventDefault(); }, { passive: false });
+  function dropRow(ok) {
+    const l = lift;
+    if (!l) return;
+    lift = null;
+    l.bed.remove();
+    l.row.style.visibility = '';
+    suppressClick = true;
+    setTimeout(() => { suppressClick = false; longPressed = false; }, 350);
+    const t = findTask(l.id);
+    if (!ok || !t) return;
+    if (l.go > 0) toggleStar(t);
+    else if (l.go < 0) {
+      if (t.repeat) openRowMenu(t, l.day);
+      else { snapshot(); deleteTask(t); commit('Deleted', true); }
+    } else if (l.plan && !l.far) goalPick(t, l.day);
+  }
+  document.addEventListener('pointerup', (e) => { if (lift && e.pointerId === lift.pid) dropRow(true); });
+  document.addEventListener('pointercancel', (e) => { if (lift && e.pointerId === lift.pid) dropRow(false); });
+  window.addEventListener('blur', () => dropRow(false));
   ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => document.addEventListener(ev, () => clearTimeout(pressTimer)));
   document.addEventListener('contextmenu', (e) => { if (e.target.closest('[data-move],[data-edit]')) e.preventDefault(); });
 
@@ -1838,7 +1886,15 @@
   // Close list modal when clicking backdrop on desktop
   $('#s-list').addEventListener('click', (e) => { if (e.target === $('#s-list')) goBack(); });
   let listOpen = null;
+  // the three dots on the card: share and delete, icons only
+  function listMenu(on) {
+    $('#l-menu').classList.toggle('hide', !on);
+    $('#l-more').setAttribute('aria-expanded', String(!!on));
+  }
+  // on click, not on touch down: closing it moves the card under the finger
+  document.addEventListener('click', (e) => { if (!$('#l-menu').classList.contains('hide') && !e.target.closest('#l-menu,#l-more')) listMenu(false); });
   function openList(t, day) {
+    listMenu(false);
     listOpen = { id: t.id, day: day || today() };
     $('#l-addrow').classList.add('hide');
     $('#l-add').classList.remove('hide');
@@ -1922,7 +1978,7 @@
     }).join('') : '';
     $('#l-hint').classList.toggle('hide', !c.total);
     renderLinks();
-    $('#l-delete').innerHTML = ICON_TRASH + 'Delete';
+    $('#l-delete').innerHTML = ICON_TRASH.replace('width="16" height="16"', 'width="22" height="22"');
     $('#l-delete').setAttribute('aria-label', t.repeat ? 'Delete, choose this day or every repeat' : 'Delete this reminder');
   }
   let addMode = 'step';
@@ -3079,11 +3135,13 @@ ${planForAI()}`;
       case 'l-rename': renameFromList(); break;
       case 'l-add': openAddStep('step'); break;
       case 'l-addtitle': openAddStep('title'); break;
-      case 'l-share': { const t = listOpen && findTask(listOpen.id); if (t) shareText(reminderShareText(t, listOpen.day), t.title); break; }
+      case 'l-more': listMenu($('#l-menu').classList.contains('hide')); break;
+      case 'l-share': { listMenu(false); const t = listOpen && findTask(listOpen.id); if (t) shareText(reminderShareText(t, listOpen.day), t.title); break; }
       case 'p-share': shareText(planShareText(), 'My plan'); break;
       case 'r-move': ringMove(); break;
       case 'l-addsave': addStepFromInput(true); break;
       case 'l-delete': {
+        listMenu(false);
         const t = listOpen && findTask(listOpen.id);
         if (!t) break;
         if (t.repeat) { openRowMenu(t, listOpen.day); break; }
@@ -3174,7 +3232,7 @@ ${planForAI()}`;
     if (t) updateTask(t, f); else t = addTask(f);
     const timeOnly = $('#sheet').classList.contains('timeonly');
     closeEditor();
-    commit(timeOnly ? (t.time ? 'Moved to ' + fmt12(t.time) : 'Now any time') : t.time && t.remind != null ? `Saved. Alarm ${remindLabel(t.remind).replace('Alarm ', '')}` : 'Saved', false);
+    commit(timeOnly ? (t.time ? 'Moved to ' + fmt12(t.time) : 'Now any time') : t.time && t.remind != null ? remindLabel(t.remind) : '', false);
   });
   $('#k-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); const v = e.target.value; e.target.value = ''; convoMode = false; sendTalk(v); } });
   document.addEventListener('input', (e) => {
