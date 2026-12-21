@@ -1192,3 +1192,21 @@ html.dark .vok svg{stroke:#0d1622}
 html #s-list .lmini .lmbtn,html.web #s-list .lmini .lmbtn{width:40px;height:44px;opacity:.42;color:var(--mute)}
 html #s-list .lmini .lmbtn svg{width:18px;height:18px}
 html #s-list .lmini .lmbtn.red,html.web #s-list .lmini .lmbtn.red{color:#b4321f}
+/* a yearly goal tapped in Year: the other goals step aside, the months show its milestones */
+#p-goal.bigf .gcard.mut,#p-goal.bigf .gset{display:none}
+#p-body.bigf>.rest{display:none}
+.ytile.ms{text-align:left}
+.ytile.ms b{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.ytile.ms .ringwrap svg,.ytile.ms .vok{width:20px;height:20px}
+.ytile.ms.has{background:var(--card,#fff);border:2px solid var(--blue);border-style:solid}
+.ytile.ms .yms{display:block;margin-top:4px;font-size:14px;line-height:1.3;font-weight:700;color:var(--ink);overflow-wrap:anywhere}
+.ytile.ms.done .yms{color:var(--faint);text-decoration:line-through}
+.ytile.ms .yadd{display:block;margin-top:4px;font-size:13px;font-weight:700;color:var(--blue)}
+.ytile.ms.mut{opacity:.5}
+#s-plan .seg{display:none}
+#p-vis{display:block;margin:3px auto 0;max-width:100%;font-size:12px;line-height:16px;font-weight:600;color:var(--faint);opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#p-vis i{font-style:normal}
+#p-vis.hide{display:none}
+#p-ms{display:block;margin:1px auto 0;max-width:100%;font-size:13px;line-height:17px;font-weight:700;color:var(--mute);opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#p-ms i{font-style:normal}
+#p-ms.hide{display:none}
