@@ -1184,3 +1184,11 @@ html.dark .vok svg{stroke:#0d1622}
 .vfb .vsave{background:var(--blue);color:#fff}
 @media (min-width:900px){ html.web #vsheet{align-items:center;justify-content:center;background:rgba(22,24,29,.3)} html.web .vcard{max-width:480px;max-height:86%} }
 .vw span b{display:block;font-weight:700}.vw.done span{text-decoration:none}.vw.done span b{text-decoration:line-through;color:var(--faint)}
+.vbox{padding:4px 16px 8px}
+.vbox .vm{min-height:52px}
+.ytile small.yms{color:var(--blue);font-weight:700}
+.vb-stage:not(.zoomed){overflow-x:hidden;touch-action:pan-y}
+.lfoot .lmini{display:flex;margin:0 -6px 0 auto;border:0;padding:0;gap:0}
+html #s-list .lmini .lmbtn,html.web #s-list .lmini .lmbtn{width:40px;height:44px;opacity:.42;color:var(--mute)}
+html #s-list .lmini .lmbtn svg{width:18px;height:18px}
+html #s-list .lmini .lmbtn.red,html.web #s-list .lmini .lmbtn.red{color:#b4321f}
