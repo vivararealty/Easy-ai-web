@@ -538,6 +538,7 @@
     if ($('#quick').classList.contains('on')) { closeQuick(); return true; }
     if ($('#rowmenu').classList.contains('on')) { closeRowMenu(); return true; }
     if ($('#vbmenu').classList.contains('on')) { closeVbMenu(); return true; }
+    if ($('#vsheet').classList.contains('on')) { if (msForm || wkForm) { msForm = false; wkForm = null; renderVision(); } else closeVision(); return true; }
     if (cur === 'call') { endCall(); return true; }
     if (cur === 'ring' || cur === 'incoming') return true;
     if (cur === 'talk') { leaveTalk(); return true; }
@@ -1459,7 +1460,89 @@
     $('#toast').classList.remove('on');
     $('#goalpick').classList.add('on');
   }
+  // ---------- a vision's milestones: tap a picture on the vision board ----------
+  // Vision (the year) -> milestones (a month, or several) -> weekly goals -> reminders
+  let visOpen = null, msOpen = null, msForm = false, wkForm = null, msPick = [];
+  const isMilestone = (x) => /^[ms]/.test(x.key) && !x.g.vb;
+  const monthsOf = (key) => (key[0] === 'm' ? [key.slice(2)] : key.slice(2).split(','));
+  function msLabel(key) {
+    const ms = monthsOf(key), nm = (m) => MON3(Number(m.slice(5)) - 1);
+    return ms.length === 1 ? nm(ms[0]) : nm(ms[0]) + ' – ' + nm(ms[ms.length - 1]);
+  }
+  function openVision(id) {
+    visOpen = id; msForm = false; wkForm = null; msPick = [];
+    const f = findGoal(id), tm = today().slice(0, 7);
+    const now = f && smallerGoals(f.key, id).filter(isMilestone).find((x) => monthsOf(x.key).includes(tm));
+    msOpen = now ? now.g.id : null;
+    renderVision();
+    $('#toast').classList.remove('on');
+    $('#vsheet').classList.add('on');
+    $('#vs-body').scrollTop = 0;
+  }
+  function closeVision() { $('#vsheet').classList.remove('on'); visOpen = null; }
+  function renderVision() {
+    const f = visOpen && findGoal(visOpen);
+    if (!f) { closeVision(); return; }
+    const { key, g } = f, td = today(), tm = td.slice(0, 7), ws = weekStart(td), img = vbImg[g.id];
+    const ms = smallerGoals(key, g.id).filter(isMilestone), reached = ms.filter((x) => goalIsDone(x.key, x.g)).length;
+    const year = goalPeriod(key)[1].slice(0, 4), pct = pctOf(key, g);
+    const head = `<div class="vsh"><button type="button" class="vsp" data-vsphoto="${esc(g.id)}" aria-label="${img ? 'Photo options' : 'Add a photo'}">${img ? `<img src="${img}" alt="">` : ICON_PHOTO}</button><div><b>${esc(g.t)}</b><small>Vision for ${year}${ms.length ? ` · ${reached} of ${ms.length} milestone${ms.length > 1 ? 's' : ''}` : ''}</small></div></div>
+      <div class="vsbar" role="img" aria-label="${pct}% of the way"><span style="width:${pct}%"></span></div><b class="vsl">Milestones</b>`;
+    const rows = ms.map((x) => {
+      const id = esc(x.g.id), c = goalCount(x.key, x.g), done = goalIsDone(x.key, x.g), [a, b] = goalPeriod(x.key);
+      const st = done ? 'done' : b.slice(0, 7) < tm ? 'past' : a.slice(0, 7) <= tm ? 'now' : 'later', open = msOpen === x.g.id;
+      const wk = smallerGoals(x.key, x.g.id).filter((w) => w.key[0] === 'w'), wd = wk.filter((w) => goalIsDone(w.key, w.g)).length;
+      const icon = done ? `<i class="vok">${ICON_CHECK}</i>` : `<span class="ringwrap">${ringSvg(c.done, c.total)}</span>`;
+      let html = `<button type="button" class="vm ${st}${open ? ' open' : ''}" data-msopen="${id}" aria-expanded="${open}">${icon}<span class="vmo">${msLabel(x.key)}</span><span class="vmt"><b>${esc(x.g.t)}</b>${wk.length ? `<em>${wd} of ${wk.length} week${wk.length > 1 ? 's' : ''}</em>` : ''}</span><i class="vcv" aria-hidden="true">${open ? '⌄' : '›'}</i></button>`;
+      if (open) {
+        const hasNow = wk.some((w) => w.key === 'w:' + ws), next = hasNow ? addDays(ws, 7) : ws;
+        html += '<div class="vws">' + wk.map((w) => {
+          const wc = goalCount(w.key, w.g), wdn = goalIsDone(w.key, w.g), k = w.key.slice(2);
+          const when = k === ws ? 'This week' : k === addDays(ws, 7) ? 'Next week' : (MON3(Number(k.slice(5, 7)) - 1) + ' ' + Number(k.slice(8)));
+          return `<button type="button" class="vw${wdn ? ' done' : ''}${k === ws ? ' cur' : ''}" data-goal="${esc(w.g.id)}"><small>${when}</small><span><b>${esc(w.g.t)}</b><em>${wc.total ? `${wc.done} of ${wc.total} reminder${wc.total > 1 ? 's' : ''}` : 'No reminders yet'}</em></span></button>`;
+        }).join('')
+          + (wkForm === x.g.id ? `<div class="vform"><input id="wk-in" maxlength="120" enterkeyhint="done" autocomplete="off" placeholder="${next === ws ? 'This' : 'Next'} week’s goal" aria-label="${next === ws ? 'This' : 'Next'} week’s goal"><div class="vfb"><button type="button" data-wkx="1">Cancel</button><button type="button" class="vsave" data-wksave="${id}">Save</button></div></div>`
+            : st === 'done' || st === 'past' && !wk.length ? '' : `<button type="button" class="vadd" data-wkadd="${id}">+ ${next === ws ? 'This' : 'Next'} week’s goal</button>`)
+          + `<button type="button" class="vedit" data-goal="${id}">Edit milestone</button></div>`;
+      }
+      return html;
+    }).join('');
+    let form = '';
+    if (msForm) {
+      const end = goalPeriod(key)[1].slice(0, 7), months = [];
+      for (let m = tm; m <= end && months.length < 24; m = addDays(m + '-01', 32).slice(0, 7)) months.push(m);
+      const [s0, s1] = msPick, lo = s1 && s1 < s0 ? s1 : s0, hi = s1 && s1 > s0 ? s1 : s0;
+      form = `<div class="vform"><input id="ms-in" maxlength="120" enterkeyhint="done" autocomplete="off" placeholder="What’s the milestone?" aria-label="Milestone name">
+        <small class="vfl">When? Tap a month, or two for several</small><div class="vmonths">${months.map((m) => `<button type="button" class="${lo && m >= lo && m <= (hi || lo) ? 'on' : ''}" data-msm="${m}">${MON3(Number(m.slice(5)) - 1)}${m.slice(0, 4) !== year ? ' ’' + m.slice(2, 4) : ''}</button>`).join('')}</div>
+        <div class="vfb"><button type="button" data-msx="1">Cancel</button><button type="button" class="vsave" data-mssave="1">Save milestone</button></div></div>`;
+    }
+    $('#vs-body').innerHTML = head + (ms.length || msForm ? '' : '<p class="vnone">No milestones yet. What has to happen first?</p>') + rows + (msForm ? form : '<button type="button" class="vadd vam" data-msadd="1">+ Add a milestone</button>');
+  }
+  function saveMilestone() {
+    const v = ($('#ms-in').value || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+    if (!v) { $('#ms-in').focus(); toast('Give the milestone a name'); return; }
+    if (!msPick.length) { toast('Tap the month it’s for'); return; }
+    const [a0, b0] = msPick, lo = b0 && b0 < a0 ? b0 : a0, hi = b0 && b0 > a0 ? b0 : a0, months = [];
+    for (let m = lo; m <= hi; m = addDays(m + '-01', 32).slice(0, 7)) months.push(m);
+    const k = months.length === 1 ? 'm:' + months[0] : 's:' + months.join(','), id = 'g' + uid().slice(1);
+    msForm = false; msPick = []; msOpen = id;
+    editGoals((G) => { G[k] = (G[k] || []).concat([{ id, t: v, done: false, links: [], up: [visOpen] }]); });
+    renderVision();
+  }
+  function saveWeekGoal(mid) {
+    const v = ($('#wk-in').value || '').replace(/\s+/g, ' ').trim().slice(0, 120), f = findGoal(mid);
+    if (!v || !f) { wkForm = null; renderVision(); return; }
+    const ws = weekStart(today()), hasNow = smallerGoals(f.key, mid).some((w) => w.key === 'w:' + ws), k = 'w:' + (hasNow ? addDays(ws, 7) : ws);
+    wkForm = null;
+    editGoals((G) => { G[k] = (G[k] || []).concat([{ id: 'g' + uid().slice(1), t: v, done: false, links: [], up: [mid] }]); });
+    renderVision();
+  }
+  function goHome() {
+    closeVision(); if ($('#goalsheet').classList.contains('on')) closeGoal();
+    goalEdit = null; planTrail.length = 0; stack.length = 0; show('today', false);
+  }
   function renderPlan() {
+    if (visOpen) renderVision();
     setFocus();
     const all = plan.view === 'all', vb = plan.view === 'vision';
     const typing = goalEdit && $('#p-goalin') ? $('#p-goalin').value : null;
@@ -2589,6 +2672,8 @@
   // a tap anywhere else closes a goal's three-dot menu
   document.addEventListener('click', (e) => { if (goalMenu && !e.target.closest('.gpop,.gdots')) { goalMenu = null; if (cur === 'plan') setTimeout(() => { if (cur === 'plan') renderPlan(); }, 0); } });
   $('#spansheet').addEventListener('click', (e) => { if (e.target === $('#spansheet')) closeSpan(); });
+  $('#vsheet').addEventListener('keydown', (e) => { if (e.key !== 'Enter') return; if (e.target.id === 'ms-in') { e.preventDefault(); e.target.blur(); } if (e.target.id === 'wk-in') { e.preventDefault(); saveWeekGoal(wkForm); } });
+  $('#vsheet').addEventListener('click', (e) => { if (e.target.id === 'vsheet') closeVision(); });
   $('#sp-in').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); spanYes(); } });
 
   // ---------- tap a reminder: its checklist opens ----------
@@ -3780,7 +3865,16 @@ ${planForAI()}`;
     if (ds.hf) { hFilter = ds.hf; renderHistory(); return; }
     if (ds.pv) { planView(ds.pv); return; }
     if (ds.goal) { openGoal(ds.goal); return; }
-    if (ds.vbtile) { if (vbImg[ds.vbtile]) openVbMenu('goal', ds.vbtile); else vbPick(ds.vbtile); return; }
+    if (ds.vbtile) { openVision(ds.vbtile); return; }
+    if (ds.vsphoto) { if (vbImg[ds.vsphoto]) openVbMenu('goal', ds.vsphoto); else vbPick(ds.vsphoto); return; }
+    if (ds.msopen) { msOpen = msOpen === ds.msopen ? null : ds.msopen; wkForm = null; renderVision(); return; }
+    if (ds.msadd) { msForm = true; msPick = []; wkForm = null; renderVision(); const i = $('#ms-in'); if (i) { i.focus(); i.scrollIntoView({ block: 'center' }); } return; }
+    if (ds.msm) { const v = ($('#ms-in') || {}).value || ''; msPick = msPick.length === 1 && msPick[0] !== ds.msm ? [msPick[0], ds.msm] : [ds.msm]; renderVision(); $('#ms-in').value = v; return; }
+    if (ds.msx) { msForm = false; msPick = []; renderVision(); return; }
+    if (ds.mssave) { saveMilestone(); return; }
+    if (ds.wkadd) { wkForm = ds.wkadd; renderVision(); const i = $('#wk-in'); if (i) { i.focus(); i.scrollIntoView({ block: 'center' }); } return; }
+    if (ds.wkx) { wkForm = null; renderVision(); return; }
+    if (ds.wksave) { saveWeekGoal(ds.wksave); return; }
     if (ds.vbword) { openVbMenu('word', ds.vbword); return; }
     if (ds.vbm) { vbMenuDo(ds.vbm); return; }
     if (ds.vbz) { vbZoomTo(ds.vbz === 'fit' ? 1 : vbZ * (ds.vbz === 'in' ? 1.5 : 1 / 1.5)); return; }
@@ -3934,6 +4028,7 @@ ${planForAI()}`;
       case 'st-getlink': if (WEB) openLink(GET_LINK); else shareText('Get Easy AI for Android: ' + GET_LINK, 'Easy AI'); break;
       case 'c-planlink': openPlan('calendar', selDay); break;
       case 'p-back': back(); break;
+      case 'p-home': goHome(); break;
       case 'sel-go': openSpan(); break;
       case 'sel-x': clearMonths(); break;
       case 'sp-yes': spanYes(); break;
