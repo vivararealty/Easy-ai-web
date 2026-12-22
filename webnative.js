@@ -140,6 +140,7 @@
     if (day === t.date) return true;
     if (!t.repeat || day < t.date) return false;
     const [y, m, d] = day.split('-').map(Number), wd = new Date(y, m - 1, d).getDay();
+    if (t.until && day > t.until) return false;
     if (t.repeat === 'daily') return true;
     if (t.repeat === 'weekdays') return wd !== 0 && wd !== 6;
     if (t.repeat === 'weekly') { const [a, b, c] = t.date.split('-').map(Number); return wd === new Date(a, b - 1, c).getDay(); }

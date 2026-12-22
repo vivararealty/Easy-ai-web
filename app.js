@@ -86,6 +86,7 @@
     if (t.repeat && (t.skipDates || []).includes(day)) return false;
     if (day === t.date) return true;
     if (!t.repeat || day < t.date) return false;
+    if (t.until && day > t.until) return false; // a goal's reminder stops when its week or month ends
     const wd = parse(day).getDay();
     if (t.repeat === 'daily') return true;
     if (t.repeat === 'weekdays') return wd !== 0 && wd !== 6;
@@ -537,6 +538,8 @@
     if ($('#movesheet').classList.contains('on')) { closeMove(); return true; }
     if ($('#quick').classList.contains('on')) { closeQuick(); return true; }
     if ($('#rowmenu').classList.contains('on')) { closeRowMenu(); return true; }
+    if ($('#wksheet').classList.contains('on')) { closeWeekSheet(); return true; }
+    if ($('#askweek').classList.contains('on')) { closeAsk(); return true; }
     if ($('#vbmenu').classList.contains('on')) { closeVbMenu(); return true; }
     if ($('#vsheet').classList.contains('on')) { if (msForm || wkForm) { msForm = false; wkForm = null; renderVision(); } else closeVision(); return true; }
     if (cur === 'plan' && (msForm || wkForm)) { msForm = false; wkForm = null; renderPlan(); return true; }
@@ -556,9 +559,10 @@
   const ICON_BELL = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 8a6 6 0 0112 0c0 7 3 9 3 9H3s3-2 3-9M10 21a2 2 0 004 0"/></svg>';
   const ICON_MOVE = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h13M12 6l6 6-6 6"/></svg>';
   function repeatLabel(t) {
-    if (t.repeat === 'daily') return 'Repeats daily';
-    if (t.repeat === 'weekdays') return 'Repeats weekdays';
-    if (t.repeat === 'weekly') return 'Repeats every ' + DOW[parse(t.date).getDay()].slice(0, 3);
+    const till = t.until ? ' until ' + shortDate(t.until) : '';
+    if (t.repeat === 'daily') return 'Repeats daily' + till;
+    if (t.repeat === 'weekdays') return 'Repeats weekdays' + till;
+    if (t.repeat === 'weekly') return 'Repeats every ' + DOW[parse(t.date).getDay()].slice(0, 3) + till;
     return '';
   }
   const ICON_LIST = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18h.01"/></svg>';
@@ -732,6 +736,8 @@
   viewMonth.setDate(1);
   let calYear = false;
   function openCount(k) { return tasksOn(k).filter((t) => !isDone(t, k)).length; }
+  /** A day with an open reminder that works toward a goal shows green. */
+  const goalDay = (k) => tasksOn(k).some((t) => !isDone(t, k) && goalsOfTask(t, k).length > 0);
   function renderYear() {
     const y = viewMonth.getFullYear(), td = today(), now = new Date();
     $('#c-month').innerHTML = y + ' ' + '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
@@ -782,7 +788,7 @@
       const dt = new Date(start); dt.setDate(start.getDate() + i);
       const k = ymd(dt);
       const n = openCount(k);
-      const cls = ['day', dt.getMonth() !== m ? 'out' : '', k === td ? 'today' : '', k === selDay ? 'sel' : ''].filter(Boolean).join(' ');
+      const cls = ['day', dt.getMonth() !== m ? 'out' : '', k === td ? 'today' : '', k === selDay ? 'sel' : '', n && goalDay(k) ? 'gday' : ''].filter(Boolean).join(' ');
       const mark = n >= 2 ? `<b class="cnt">${n}</b>` : n === 1 ? '<i></i>' : '';
       g += `<button class="${cls}" data-pick="${k}" aria-label="${dt.toDateString()}${n ? ', ' + n + (n === 1 ? ' reminder' : ' reminders') : ''}">${dt.getDate()}${mark}</button>`;
     }
@@ -900,6 +906,17 @@
   }
   /** The month as weeks with their dates. Tap a week to open it. */
   const monthOpen = { mk: '', weeks: new Set() };
+  /** A week's dates, the way the Calendar shows them: tap one to open that day. */
+  function weekDays(a, b) {
+    const td = today();
+    let h = '';
+    for (let k = a; k <= b; k = addDays(k, 1)) {
+      const n = openCount(k), d = parse(k);
+      const mark = n >= 2 ? `<b class="cnt">${n}</b>` : n === 1 ? '<i></i>' : '';
+      h += `<button class="day${k === td ? ' today' : ''}${k < td ? ' gone' : ''}${n && goalDay(k) ? ' gday' : ''}" data-pday="${k}" style="grid-column:${d.getDay() + 1}" aria-label="${DOW[d.getDay()]} ${d.getDate()} ${MON[d.getMonth()]}${n ? ', ' + n + (n === 1 ? ' reminder' : ' reminders') : ''}">${d.getDate()}${mark}</button>`;
+    }
+    return `<div class="grid wdays">${h}</div>`;
+  }
   function planMonthHtml() {
     const td = today(), mk = plan.at.slice(0, 7), first = mk + '-01', last = monthEnd(mk);
     const weeks = [];
@@ -916,13 +933,15 @@
     // each week shows its priorities and goal reminders; "Show all" opens the rest of that week
     if (monthOpen.mk !== mk) { monthOpen.mk = mk; monthOpen.weeks.clear(); }
     const matters = (t, w) => t.star || (t.repeat ? occList(w.s, w.e).some((o) => o.t === t && goalsOfTask(t, o.k).length) : goalsOfTask(t, t.date).length > 0);
-    return '<div class="box wk" id="p-weeks">' + weeks.map((w, i) => {
+    // the weekday letters once, so each date sits under its day; the dates' own counts say how full each day is
+    const dow = '<div class="grid wdow">' + ['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((c) => `<span class="dow">${c}</span>`).join('') + '</div>';
+    return '<div class="box wk" id="p-weeks">' + dow + weeks.map((w, i) => {
       const now = w.now, past = w.e < td;
       const name = now ? 'This week' : i === weeks.length - 1 ? 'Last week' : WEEKN[i] + ' week';
       const key = w.list.length > 3 ? w.list.filter((t) => matters(t, w)) : w.list, opened = monthOpen.weeks.has(w.w);
       const shown = opened ? w.list : key, more = w.list.length - key.length;
       const body = shown.map((t) => { const d = w.done.get(t); return `<span class="wi${d ? ' done' : ''}${mut(t.id)}">${d ? ICON_CHECK : BULLET}${t.star ? ICON_STAR : ''}<span>${esc(stripLinks(t.title) || t.title)}</span>${goalFlag(t, t.repeat ? (w.s < t.date ? t.date : w.s) : t.date)}</span>`; }).join('');
-      return `<div class="mw${past ? ' past' : ''}${now ? ' now' : ''}"><button class="mwb" data-pweek="${now ? td : w.s}" aria-label="Open ${esc(name.toLowerCase())}, ${esc(weekDates(w.s, w.e))}"><b>${name}<small>${esc(weekDates(w.s, w.e))}</small></b>${body || (w.list.length ? '' : '<span class="mm">' + (past ? 'Nothing planned' : 'Free') + '</span>')}</button>${more ? `<button class="mall" data-mall="${w.w}" aria-expanded="${opened}">${opened ? 'Show less' : 'Show all ' + w.list.length}</button>` : ''}</div>`;
+      return `<div class="mw${past ? ' past' : ''}${now ? ' now' : ''}"><button class="mwb" data-pweek="${now ? td : w.s}" aria-label="Open ${esc(name.toLowerCase())}, ${esc(weekDates(w.s, w.e))}"><b>${name}${w.list.length ? '' : `<span class="mm">${past ? 'Nothing planned' : 'Free'}</span>`}</b></button>${weekDays(w.s, w.e)}</div>`;
     }).join('') + '</div>';
   }
   // hold a month, tap more, then set one goal for all of them
@@ -998,19 +1017,21 @@
       const mk = y + '-' + pad(m + 1), first = mk + '-01', last = monthEnd(mk);
       const past = last < td;
       const bigF = goalFilter && findGoal(goalFilter), msHere = bigF && /^[ys]/.test(bigF.key) ? smallerGoals(bigF.key, bigF.g.id).filter((x) => isMilestone(x) && monthsOf(x.key).includes(mk)) : null;
+      // every month shows the milestones set for it, not only its reminders
+      const msAll = msHere ? [] : Object.entries(goalsMap()).filter(([k]) => /^[ms]/.test(k)).flatMap(([k, l]) => l.filter((g) => !g.vb && (g.up || []).some((id) => { const u = findGoal(id); return u && /^[ys]/.test(u.key); })).map((g) => ({ key: k, g }))).filter((x) => monthsOf(x.key).includes(mk));
       const hits = msHere ? msHere.length > 0 : focusIds && occList(first, last).some(({ t }) => focusIds.has(t.id));
       const open = past ? [] : occList(first < td ? td : first, last).filter(({ k, t }) => !isDone(t, k));
       const ids = new Set(open.map((o) => o.t.id)), n = ids.size;
-      const sub = past ? doneText(occList(first, last)).replace('Nothing planned', 'Nothing') : n ? nRem(n) : 'Nothing yet';
+      const sub = past ? doneText(occList(first, last)).replace('Nothing planned', 'Nothing') : n ? nRem(n) : msAll.length ? '' : 'Nothing yet';
       const firstOne = n ? (open.find((o) => !o.t.repeat) || open[0]).t : null;
-      const cls = ['ytile', past ? 'past' : '', focusIds && !hits ? 'mut' : '', past || !n ? 'none' : '', monthSel.has(mk) ? 'picked' : '', mk === nowM ? 'now' : ''].filter(Boolean).join(' ');
+      const cls = ['ytile', past ? 'past' : '', focusIds && !hits ? 'mut' : '', past || (!n && !msAll.length) ? 'none' : '', monthSel.has(mk) ? 'picked' : '', mk === nowM ? 'now' : ''].filter(Boolean).join(' ');
       if (msHere) {
         const x = msHere[0], c = x && goalCount(x.key, x.g), done = x && goalIsDone(x.key, x.g);
         const icon = !x ? '' : done ? `<i class="vok">${ICON_CHECK}</i>` : `<span class="ringwrap">${ringSvg(c.done, c.total)}</span>`;
-        tiles += `<button class="ytile ms${x ? ' has' : ' mut'}${done ? ' done' : ''}${mk === nowM ? ' now' : ''}" data-ymile="${esc(bigF.g.id)}|${mk}|${x ? esc(x.g.id) : ''}" aria-label="${MON[m]} ${y}: ${x ? esc(msHere.map((z) => z.g.t).join(', ')) : 'add a milestone'}"><b>${MON3(m)}${icon}</b>${x ? `<span class="yms">${esc(msHere.map((z) => z.g.t).join(', '))}</span>` : past ? '' : '<span class="yadd">+ Milestone</span>'}</button>`;
+        tiles += `<button class="ytile ms${x ? ' has' : ' mut'}${done ? ' done' : ''}${mk === nowM ? ' now' : ''}" data-ymile="${esc(bigF.g.id)}|${mk}|${x ? esc(x.g.id) : ''}" aria-label="${MON[m]} ${y}: ${x ? esc(msHere.map((z) => z.g.t).join(', ')) : 'add a milestone'}"><b>${MON3(m)}${icon}</b>${x ? `<span class="yms">${msHere.map((z) => `<span class="${msCls(z).trim()}">${msNum(z) + esc(z.g.t)}</span>`).join(', ')}</span>` : past ? '' : '<span class="yadd">+ Milestone</span>'}</button>`;
         continue;
       }
-      tiles += `<button class="${cls}" data-pmonth="${mk}" aria-label="${MON[m]} ${y}: ${sub}"><b>${MON3(m)}</b><span>${sub}</span>${msHere && msHere.length ? `<small class="yms">${esc(msHere.map((x) => x.g.t).join(', '))}</small>` : firstOne ? `<small>${esc(stripLinks(firstOne.title) || firstOne.title)}</small>` : ''}</button>`;
+      tiles += `<button class="${cls}" data-pmonth="${mk}" aria-label="${MON[m]} ${y}: ${[msAll.length ? 'milestone ' + msAll.map((x) => x.g.t).join(', ') : '', sub].filter(Boolean).join(', ')}"><b>${MON3(m)}</b>${msAll.length ? `<span class="yml">${msAll.map((x) => `<span class="${msCls(x).trim()}">${msNum(x) + esc(x.g.t)}</span>`).join(', ')}</span>` : ''}${sub ? `<span>${sub}</span>` : ''}${msHere && msHere.length ? `<small class="yms">${esc(msHere.map((x) => x.g.t).join(', '))}</small>` : firstOne ? `<small>${esc(stripLinks(firstOne.title) || firstOne.title)}</small>` : ''}</button>`;
     }
     const ny = new Date().getFullYear(), to = y === ny ? ny + 1 : ny;
     return `<div class="ygrid">${tiles}</div><p class="yhint">Hold a month to set one goal across several months</p><button class="gset slim" data-pyear="${to}">${to > y ? 'See ' + to + ' ›' : '‹ Back to ' + to}</button>`;
@@ -1463,6 +1484,11 @@
     wheelX = 0; wheelAt = now;
     if (nv) { planView(nv); scrollPlanTop(); }
   }, { passive: false });
+  const sideGo = (go) => { const nv = swipeTo(go); if (nv) { planView(nv); scrollPlanTop(); } };
+  $('#p-side-l').addEventListener('click', () => sideGo(-1));
+  $('#p-side-r').addEventListener('click', () => sideGo(1));
+  // a photo or text on the board is never picked up by the browser while dragging to swipe
+  document.getElementById('s-plan').addEventListener('dragstart', (e) => e.preventDefault());
   function openConnect(id) {
     if (!findGoal(id)) return;
     pickFor = { gid: id };
@@ -1472,15 +1498,32 @@
   }
   // ---------- a vision's milestones: tap a picture on the vision board ----------
   // Vision (the year) -> milestones (a month, or several) -> weekly goals -> reminders
+  let msFocus = null; // the milestone of a month tapped in Year: it stays clear, the rest fade
   let visOpen = null, msOpen = null, msForm = false, wkForm = null, msPick = [];
   const isMilestone = (x) => /^[ms]/.test(x.key) && !x.g.vb;
+  /** A big goal's milestones in the order they happen, so they can be numbered 1, 2, 3. */
+  const msList = (key, id) => smallerGoals(key, id).filter(isMilestone).sort((a, b) => goalPeriod(a.key)[0].localeCompare(goalPeriod(b.key)[0]) || a.g.t.localeCompare(b.g.t));
+  /** A milestone's number within its vision. */
+  function msNo(x) {
+    for (const id of x.g.up || []) { const u = findGoal(id); if (u && /^[ys]/.test(u.key)) { const i = msList(u.key, u.g.id).findIndex((m) => m.g.id === x.g.id); if (i >= 0) return i + 1; } }
+    if (!/^[ms]/.test(x.key) || x.g.vb) return 0;
+    const yr = goalPeriod(x.key)[0].slice(0, 4), hasVision = (g) => (g.up || []).some((id) => { const u = findGoal(id); return u && /^[ys]/.test(u.key); });
+    const loose = Object.entries(goalsMap()).filter(([k]) => /^[ms]/.test(k) && goalPeriod(k)[0].slice(0, 4) === yr).flatMap(([k, l]) => l.filter((g) => !g.vb && !hasVision(g)).map((g) => ({ key: k, g })))
+      .sort((a, b) => goalPeriod(a.key)[0].localeCompare(goalPeriod(b.key)[0]) || a.g.t.localeCompare(b.g.t));
+    return loose.findIndex((m) => m.g.id === x.g.id) + 1; // every milestone has a number
+  }
+  /** A milestone with weekly goals under it shows green; one with none yet shows red. */
+  const msSet = (x) => smallerGoals(x.key, x.g.id).some((w) => w.key[0] === 'w') || goalIsDone(x.key, x.g);
+  const msCls = (x) => (isMilestone(x) ? (msSet(x) ? ' set' : ' unset') : '');
+  const msNum = (x) => { const n = msNo(x); return n ? `<i class="msn${msCls(x)}">${n}</i>` : ''; };
   const monthsOf = (key) => (key[0] === 'm' ? [key.slice(2)] : key.slice(2).split(','));
   function msLabel(key) {
     const ms = monthsOf(key), nm = (m) => MON3(Number(m.slice(5)) - 1);
-    return ms.length === 1 ? nm(ms[0]) : nm(ms[0]) + ' – ' + nm(ms[ms.length - 1]);
+    const no = (m) => Number(m.slice(0, 4)) * 12 + Number(m.slice(5)), run = ms.every((m, i) => !i || no(m) === no(ms[i - 1]) + 1);
+    return ms.length === 1 ? nm(ms[0]) : run ? nm(ms[0]) + ' – ' + nm(ms[ms.length - 1]) : ms.map(nm).join(', ');
   }
   function openVision(id) {
-    visOpen = id; msForm = false; wkForm = null; msPick = [];
+    visOpen = id; msFocus = null; msForm = false; wkForm = null; msPick = [];
     const f = findGoal(id);
     msOpen = null;
     renderVision();
@@ -1488,7 +1531,7 @@
     $('#vsheet').classList.add('on');
     $('#vs-body').scrollTop = 0;
   }
-  function closeVision() { $('#vsheet').classList.remove('on'); visOpen = null; }
+  function closeVision() { $('#vsheet').classList.remove('on'); visOpen = null; msFocus = null; }
   function renderVision() {
     const f = visOpen && findGoal(visOpen);
     if (!f) { closeVision(); return; }
@@ -1505,13 +1548,13 @@
   function msRowsHtml(key, g) {
     msGoal = g.id;
     const td = today(), tm = td.slice(0, 7), ws = weekStart(td), year = goalPeriod(key)[1].slice(0, 4);
-    const ms = smallerGoals(key, g.id).filter(isMilestone);
+    const ms = msList(key, g.id);
     const rows = ms.map((x) => {
       const id = esc(x.g.id), c = goalCount(x.key, x.g), done = goalIsDone(x.key, x.g), [a, b] = goalPeriod(x.key);
       const st = done ? 'done' : b.slice(0, 7) < tm ? 'past' : a.slice(0, 7) <= tm ? 'now' : 'later', open = msOpen === x.g.id;
       const wk = smallerGoals(x.key, x.g.id).filter((w) => w.key[0] === 'w'), wd = wk.filter((w) => goalIsDone(w.key, w.g)).length;
       const icon = done ? `<i class="vok">${ICON_CHECK}</i>` : `<span class="ringwrap">${ringSvg(c.done, c.total)}</span>`;
-      let html = `<button type="button" class="vm ${st}${open ? ' open' : ''}" data-msopen="${id}" aria-expanded="${open}">${icon}<span class="vmo">${msLabel(x.key)}</span><span class="vmt"><b>${esc(x.g.t)}</b>${wk.length ? `<em>${wd} of ${wk.length} week${wk.length > 1 ? 's' : ''}</em>` : ''}</span><i class="vcv" aria-hidden="true">${open ? '⌄' : '›'}</i></button>`;
+      let html = `<button type="button" class="vm ${st}${open ? ' open' : ''}${msFocus && msFocus !== x.g.id ? ' dim' : msFocus ? ' foc' : ''}" data-msopen="${id}" aria-expanded="${open}">${icon}<span class="vmo">${msLabel(x.key)}</span><span class="vmt"><b>${msNum(x)}${esc(x.g.t)}</b>${wk.length ? `<em>${wd} of ${wk.length} week${wk.length > 1 ? 's' : ''}</em>` : ''}</span><i class="vcv" aria-hidden="true">${open ? '⌄' : '›'}</i></button>`;
       if (open) {
         const hasNow = wk.some((w) => w.key === 'w:' + ws), next = hasNow ? addDays(ws, 7) : ws;
         html += '<div class="vws">' + wk.map((w) => {
@@ -1530,12 +1573,11 @@
     if (msForm) {
       const end = goalPeriod(key)[1].slice(0, 7), months = [];
       for (let m = tm; m <= end && months.length < 24; m = addDays(m + '-01', 32).slice(0, 7)) months.push(m);
-      const [s0, s1] = msPick, lo = s1 && s1 < s0 ? s1 : s0, hi = s1 && s1 > s0 ? s1 : s0;
       form = `<div class="vform"><input id="ms-in" maxlength="120" enterkeyhint="done" autocomplete="off" placeholder="What’s the milestone?" aria-label="Milestone name">
-        <small class="vfl">When? Tap a month, or two for several</small><div class="vmonths">${months.map((m) => `<button type="button" class="${lo && m >= lo && m <= (hi || lo) ? 'on' : ''}" data-msm="${m}">${MON3(Number(m.slice(5)) - 1)}${m.slice(0, 4) !== year ? ' ’' + m.slice(2, 4) : ''}</button>`).join('')}</div>
+        <small class="vfl">When? Tap one month or several</small><div class="vmonths">${months.map((m) => `<button type="button" class="${msPick.includes(m) ? 'on' : ''}" data-msm="${m}">${MON3(Number(m.slice(5)) - 1)}${m.slice(0, 4) !== year ? ' ’' + m.slice(2, 4) : ''}</button>`).join('')}</div>
         <div class="vfb"><button type="button" data-msx="1">Cancel</button><button type="button" class="vsave" data-mssave="1">Save milestone</button></div></div>`;
     }
-    return (ms.length || msForm ? '' : '<p class="vnone">No milestones yet. What has to happen first?</p>') + rows + (msForm ? form : '<button type="button" class="vadd vam" data-msadd="1">+ Add a milestone</button>');
+    return (ms.length || msForm ? '' : '<p class="vnone">No milestones yet. What has to happen first?</p>') + rows + (msForm ? form : `<button type="button" class="gset vgset${msFocus ? ' dim' : ''}" data-msadd="1">+ Add a milestone</button>`);
   }
   const msRedraw = () => (visOpen ? renderVision() : renderPlan());
   /** The month a big goal's milestones start from when it is opened: this month's, if it has one. */
@@ -1544,19 +1586,22 @@
     const v = ($('#ms-in').value || '').replace(/\s+/g, ' ').trim().slice(0, 120);
     if (!v) { $('#ms-in').focus(); toast('Give the milestone a name'); return; }
     if (!msPick.length) { toast('Tap the month it’s for'); return; }
-    const [a0, b0] = msPick, lo = b0 && b0 < a0 ? b0 : a0, hi = b0 && b0 > a0 ? b0 : a0, months = [];
-    for (let m = lo; m <= hi; m = addDays(m + '-01', 32).slice(0, 7)) months.push(m);
+    const months = [...msPick].sort();
     const k = months.length === 1 ? 'm:' + months[0] : 's:' + months.join(','), id = 'g' + uid().slice(1);
     msForm = false; msPick = []; msOpen = id;
     editGoals((G) => { G[k] = (G[k] || []).concat([{ id, t: v, done: false, links: [], up: [msGoal] }]); });
+    goalReminder(k, id);
     msRedraw();
+    askWeekly(id);
   }
   function saveWeekGoal(mid) {
     const v = ($('#wk-in').value || '').replace(/\s+/g, ' ').trim().slice(0, 120), f = findGoal(mid);
     if (!v || !f) { wkForm = null; msRedraw(); return; }
     const ws = weekStart(today()), hasNow = smallerGoals(f.key, mid).some((w) => w.key === 'w:' + ws), k = 'w:' + (hasNow ? addDays(ws, 7) : ws);
     wkForm = null;
-    editGoals((G) => { G[k] = (G[k] || []).concat([{ id: 'g' + uid().slice(1), t: v, done: false, links: [], up: [mid] }]); });
+    const nid = 'g' + uid().slice(1);
+    editGoals((G) => { G[k] = (G[k] || []).concat([{ id: nid, t: v, done: false, links: [], up: [mid] }]); });
+    goalReminder(k, nid);
     msRedraw();
   }
   function goHome() {
@@ -1566,6 +1611,8 @@
   function renderPlan() {
     if (visOpen) renderVision();
     setFocus();
+    // on a computer, faint side arrows do what a swipe does
+    [['#p-side-l', -1], ['#p-side-r', 1]].forEach(([id, go]) => { const b = $(id), nv = swipeTo(go); if (b) { b.hidden = !nv; b.setAttribute('aria-label', nv === 'vision' ? 'Vision board' : 'Year'); } });
     const all = plan.view === 'all', vb = plan.view === 'vision';
     const typing = goalEdit && $('#p-goalin') ? $('#p-goalin').value : null;
     document.documentElement.classList.toggle('vbprint', vb);
@@ -1580,13 +1627,18 @@
     pv.innerHTML = visions.length ? visions.map((g) => esc(g.t)).join('<i aria-hidden="true"> · </i>') : '';
     pv.setAttribute('aria-label', visions.length ? vy + ' visions: ' + visions.map((g) => g.t).join(', ') + '. Open ' + vy : '');
     // in a week, the month's milestones come next: year, then month, then this week
-    const wm = plan.view === 'week' ? weekStart(plan.at).slice(0, 7) : '', wm2 = plan.view === 'week' ? addDays(weekStart(plan.at), 6).slice(0, 7) : '';
+    const wm = plan.view === 'week' ? weekStart(plan.at).slice(0, 7) : plan.view === 'month' ? plan.at.slice(0, 7) : '', wm2 = plan.view === 'week' ? addDays(weekStart(plan.at), 6).slice(0, 7) : wm;
     const mss = wm ? Object.entries(goalsMap()).filter(([k]) => /^[ms]/.test(k)).flatMap(([k, l]) => l.filter((g) => !g.vb && (g.up || []).length).map((g) => ({ key: k, g }))).filter((x) => monthsOf(x.key).some((m) => m === wm || m === wm2)) : [];
     const pm = $('#p-ms');
-    pm.classList.toggle('hide', !mss.length);
+    // a month lists its milestones as cards below, so its line only speaks up when there are none
+    const sayMs = plan.view === 'week' || (plan.view === 'month' && !mss.length);
+    pm.classList.toggle('hide', !wm || !sayMs);
+    pm.classList.toggle('none', !mss.length);
     pm.dataset.month = wm;
-    pm.innerHTML = mss.length ? mss.map((x) => esc(x.g.t)).join('<i aria-hidden="true"> · </i>') : '';
-    pm.setAttribute('aria-label', mss.length ? 'This month’s milestones: ' + mss.map((x) => x.g.t).join(', ') + '. Open the month' : '');
+    pm.innerHTML = mss.length ? mss.map((x) => msNum(x) + esc(x.g.t)).join('<i aria-hidden="true"> · </i>') : 'No monthly milestone';
+    const pw = $('#p-wk'), wkGoals = plan.view === 'week' ? (goalsMap()['w:' + weekStart(plan.at)] || []) : [];
+    pw.classList.toggle('hide', plan.view !== 'week' || wkGoals.length > 0);
+    pm.setAttribute('aria-label', mss.length ? 'This month’s milestones: ' + mss.map((x) => x.g.t).join(', ') + '. Open the month' : 'No monthly milestone. Open the month');
     $('#p-goal').innerHTML = vb || plan.view === 'day' ? '' : all ? allFormHtml() : goalsHtml(h);
     $('#p-body').classList.toggle('vb', vb);
     const oldStage = $('#vb-stage'), keepL = oldStage ? oldStage.scrollLeft : 0, keepT = oldStage ? oldStage.scrollTop : 0;
@@ -1617,7 +1669,7 @@
   function scrollPlanTop() { const sc = $('#s-plan .scroll'); if (sc) sc.scrollTop = 0; }
   // every move inside the plan is remembered, so Back undoes just the last one
   const planTrail = [];
-  function planStep() { planTrail.push({ view: plan.view, at: plan.at, top: $('#s-plan .scroll').scrollTop }); if (planTrail.length > 40) planTrail.shift(); goalMenu = null; }
+  function planStep() { planTrail.push({ view: plan.view, at: plan.at, top: $('#s-plan .scroll').scrollTop, f: goalFilter }); if (planTrail.length > 40) planTrail.shift(); goalMenu = null; }
   function planBack() {
     if (goalMenu) { goalMenu = null; renderPlan(); return; }
     if (monthSel.size) { clearMonths(); return; }
@@ -1626,6 +1678,7 @@
     if (!p) { goBack(); return; }
     plan = { view: p.view, at: p.at };
     goalEdit = null;
+    goalFilter = p.f && findGoal(p.f) ? p.f : null; // coming back to Year keeps the goal that was picked
     if (p.view === 'vision') vbZ = 1;
     renderPlan();
     $('#s-plan .scroll').scrollTop = p.top;
@@ -1710,6 +1763,98 @@
     if ($('#goalsheet').classList.contains('on')) renderGoalSheet();
     return out;
   }
+  /** A new weekly goal becomes a reminder every day of its week; a new milestone, one every week of its month(s).
+      The milestone's can be made daily from the toast: only when the person says so. */
+  function goalReminder(key, id) {
+    const f = findGoal(id);
+    if (!f || !/^[wms]/.test(key) || f.g.vb) return;
+    const [a, b] = goalPeriod(key), td = today(), start = a < td ? td : a;
+    if (start > b) return;
+    const week = key[0] === 'w', t = { id: uid(), title: f.g.t, date: start, time: null, remind: null, repeat: week ? 'daily' : 'weekly', until: b, notes: '', done: false, doneDates: [], skipDates: [], created: Date.now() };
+    S.tasks.push(t);
+    if (week) f.g.links = (f.g.links || []).concat(t.id); // the week's goal is done when its days are
+    save(); renderAll();
+    if (week) toast('Daily until ' + shortDate(b));
+    else toast('Weekly until ' + shortDate(b), false, { label: 'Daily', fn: () => { const x = findTask(t.id); if (x) { x.repeat = 'daily'; save(); renderAll(); toast('Daily until ' + shortDate(b)); } } });
+  }
+  /** Right after a milestone is made: would you like weekly goals for it? */
+  let askFor = null;
+  function askWeekly(id) {
+    const f = findGoal(id);
+    if (!f) return;
+    askFor = id;
+    $('#aw-title').textContent = 'Add weekly goals to reach “' + f.g.t + '”?';
+    $('#askweek').classList.add('on');
+  }
+  function closeAsk() { $('#askweek').classList.remove('on'); askFor = null; }
+  function startWeekGoal() {
+    const f = askFor && findGoal(askFor);
+    closeAsk();
+    if (!f) return;
+    openWeekSheet(f.g.id); return;
+    const [a, b] = goalPeriod(f.key), td = today(), day = td >= a && td <= b ? td : a < td ? td : a;
+    closeVision();
+    if (cur !== 'plan') show('plan');
+    planStep(); plan.view = 'week'; plan.at = day; goalFilter = null;
+    goalEdit = 'w:' + weekStart(day) + '|new'; goalUp = new Set([f.g.id]);
+    renderPlan(); scrollPlanTop();
+    const inp = $('#p-goalin'); if (inp) inp.focus();
+  }
+  /** Add a weekly goal to a milestone: what, which week, which days. Saving as it opens fills the week with daily reminders. */
+  let wkS = null; // { ms, weeks: Set, dows: Set of weekday numbers }
+  function wkWeeks(ms) {
+    const [a, b] = goalPeriod(ms.key), td = today(), out = [];
+    for (let s = weekStart(a); s <= b; s = addDays(s, 7)) if (addDays(s, 6) >= td) out.push(s);
+    return out;
+  }
+  const wkDaysOf = (s) => { const td = today(), out = []; for (let i = 0; i < 7; i++) { const k = addDays(s, i); if (k >= td) out.push(k); } return out; };
+  /** The days to remind on: each picked weekday in each picked week, from today on. */
+  const wkPicked = () => [...wkS.weeks].sort().map((w) => ({ w, days: wkDaysOf(w).filter((k) => wkS.dows.has(parse(k).getDay())) })).filter((x) => x.days.length);
+  function openWeekSheet(msId) {
+    const ms = findGoal(msId);
+    if (!ms) return;
+    if (!wkWeeks(ms).length) { toast('That milestone is over'); return; }
+    wkS = { ms: msId, weeks: new Set(), dows: new Set([0, 1, 2, 3, 4, 5, 6]) };
+    renderWeekSheet();
+    $('#wksheet').classList.add('on');
+    const i = $('#wk-what'); if (i) { i.value = ''; i.focus(); }
+  }
+  function closeWeekSheet() { $('#wksheet').classList.remove('on'); wkS = null; }
+  function renderWeekSheet() {
+    const ms = findGoal(wkS.ms);
+    if (!ms) { closeWeekSheet(); return; }
+    const td = today(), ts = weekStart(td), weeks = wkWeeks(ms);
+    const wname = (s) => (s === ts ? 'This week' : s === addDays(ts, 7) ? 'Next week' : 'Week of ' + parse(s).getDate() + ' ' + MON3(parse(s).getMonth()));
+    $('#wk-for').innerHTML = msNum(ms) + esc(ms.g.t);
+    $('#wk-wl').textContent = weeks.length > 1 ? 'Which weeks?' : 'Which week?';
+    $('#wk-weeks').innerHTML = weeks.map((s) => { const on = wkS.weeks.has(s); return `<button type="button" class="${on ? 'on' : ''}" data-wkweek="${s}" aria-pressed="${on}"><b>${wname(s)}</b><small>${esc(weekDates(s, addDays(s, 6)))}</small></button>`; }).join('');
+    // the days come once a week is picked; with one week they carry its dates, with several just the weekday
+    const picked = [...wkS.weeks], one = picked.length === 1 ? picked[0] : null;
+    $('#wk-dl').hidden = $('#wk-days').hidden = !picked.length;
+    $('#wk-days').innerHTML = [0, 1, 2, 3, 4, 5, 6].map((i) => {
+      const ok = picked.some((w) => addDays(w, i) >= td), on = ok && wkS.dows.has(i), d = one ? parse(addDays(one, i)) : null;
+      return `<button type="button" class="${on ? 'on' : ''}${one ? '' : ' wd'}" ${ok ? `data-wkday="${i}"` : 'disabled'} aria-pressed="${on}" aria-label="${DOW[i]}${d ? ' ' + d.getDate() : ''}"><small>${'SMTWTFS'[i]}</small>${d ? `<b>${d.getDate()}</b>` : ''}</button>`; }).join('');
+    const n = picked.length ? wkPicked().reduce((a, x) => a + x.days.length, 0) : 0;
+    $('#wk-save').textContent = !picked.length ? 'Pick a week' : !n ? 'Pick a day' : 'Remind me on these days';
+    $('#wk-save').disabled = !n;
+  }
+  function saveWeekSheet() {
+    const v = ($('#wk-what').value || '').replace(/\s+/g, ' ').trim().slice(0, 120), ms = findGoal(wkS.ms);
+    if (!v) { $('#wk-what').focus(); toast('What will you do?'); return; }
+    const plan_ = ms ? wkPicked() : [];
+    if (!plan_.length) return;
+    let total = 0, last = '';
+    const adds = plan_.map(({ w, days }) => {
+      const ids = [], all = days.length === wkDaysOf(w).length && days.length > 1;
+      const mk = (date, rep) => { const t = { id: uid(), title: v, date, time: null, remind: null, repeat: rep ? 'daily' : null, notes: '', done: false, doneDates: [], skipDates: [], created: Date.now() }; if (rep) t.until = days[days.length - 1]; S.tasks.push(t); ids.push(t.id); };
+      if (all) mk(days[0], true); else days.forEach((d) => mk(d, false));
+      total += days.length; last = days[days.length - 1];
+      return { key: 'w:' + w, g: { id: 'g' + uid().slice(1), t: v, done: false, links: ids, up: [ms.g.id] } };
+    });
+    closeWeekSheet();
+    editGoals((G) => { adds.forEach(({ key, g }) => { G[key] = (G[key] || []).concat([g]); }); });
+    toast(total + (total === 1 ? ' day' : ' days') + ' until ' + shortDate(last));
+  }
   function saveGoal() {
     const inp = $('#p-goalin');
     if (!inp || !goalEdit) return;
@@ -1721,7 +1866,10 @@
       toast('Goal saved');
       return;
     }
-    editGoals((G) => { G[key] = (G[key] || []).concat([{ id: 'g' + uid().slice(1), t: v, done: false, links: [], up: [...goalUp] }]); });
+    const nid = 'g' + uid().slice(1);
+    editGoals((G) => { G[key] = (G[key] || []).concat([{ id: nid, t: v, done: false, links: [], up: [...goalUp] }]); });
+    goalReminder(key, nid);
+    if (/^[ms]/.test(key)) askWeekly(nid);
   }
   function findGoal(id) {
     for (const [key, list] of Object.entries(goalsMap())) { const g = list.find((x) => x.id === id); if (g) return { key, g }; }
@@ -1807,28 +1955,30 @@
   }
   function goalFormHtml(key, g) {
     const ups = biggerGoals(key);
-    return `<div class="gedit"><input id="p-goalin" aria-label="Your goal" maxlength="120" placeholder="What do you want to achieve?" enterkeyhint="done" autocomplete="off"${g ? ` value="${esc(g.t)}"` : ''}>
+    const ms = /^[ms]/.test(key);
+    return `<div class="gedit"><input id="p-goalin" aria-label="${ms ? 'Milestone' : 'Your goal'}" maxlength="120" placeholder="${ms ? 'What’s the milestone?' : 'What do you want to achieve?'}" enterkeyhint="done" autocomplete="off"${g ? ` value="${esc(g.t)}"` : ''}>
         ${ups.length ? `<div class="ups"><small class="upl">Helps achieve</small>${upRows(ups, (id) => goalUp.has(id), 'data-gnewup')}</div>` : ''}
-        <div class="gacts"><button id="p-goalcancel">Cancel</button><button class="gsave" id="p-goalsave">${g ? 'Save' : 'Save goal'}</button></div></div>`;
+        <div class="gacts"><button id="p-goalcancel">Cancel</button><button class="gsave" id="p-goalsave">${g ? 'Save' : ms ? 'Save milestone' : 'Save goal'}</button></div></div>`;
   }
   function goalsHtml(h) {
     const own = planKey(), list = pageGoals();
+    if (plan.view === 'month') list.sort((a, b) => (msNo(a) || 99) - (msNo(b) || 99)); // milestones in their number order
     let out = '';
     list.forEach(({ key, g }) => {
       if (goalEdit === key + '|' + g.id) { out += goalFormHtml(key, g); return; }
       const c = goalCount(key, g), done = goalIsDone(key, g);
       const meta = c.total
         ? `<span class="meta"><span class="mi">${ICON_LIST}${countText(key, c)}</span></span>`
-        : `<span class="ghint">${byGoals(key) ? (done ? '' : needs(key, g)) : plan.view === 'week' ? 'Hold a reminder to add it' : 'Add reminders from Day or Week'}</span>`;
+        : `<span class="ghint">${byGoals(key) ? (done ? '' : needs(key, g)) : plan.view === 'week' ? 'Hold a reminder to add it' : /^[ms]/.test(key) ? 'Add a weekly goal to reach it' : 'Add reminders from Day or Week'}</span>`;
       const right = c.total
         ? `<button class="gchk" data-goal="${esc(g.id)}" aria-label="Open goal: ${c.done} of ${c.total} done"><span class="ringwrap">${done ? `<span class="gdone">${ICON_CHECK}</span>` : ringSvg(c.done, c.total)}</span></button>`
         : byGoals(key) && !done ? `<button class="gchk gplus" data-gaddto="${esc(g.id)}" aria-label="Add a monthly or weekly goal for ${esc(g.t)}">${ICON_ADD}</button>`
         : `<button class="gchk" data-goaldone="${esc(g.id)}" role="checkbox" aria-checked="${done}" aria-label="Goal reached"><span>${done ? ICON_CHECK : ''}</span></button>`;
       const on = goalFilter === g.id;
-      out += `<div class="gcard${done ? ' done' : ''}${on ? ' on' : goalFilter ? ' mut' : ''}${goalMenu === g.id ? ' menu' : ''}"><button class="gtext" data-gfocus="${esc(g.id)}" aria-pressed="${on}" aria-label="Highlight the reminders for: ${esc(g.t)}"><span class="gname">${esc(g.t)} <i class="gfor">(${esc(goalKeyLabel(key))})</i></span>${meta}${helps(g)}</button><button class="gdots" data-gdots="${esc(g.id)}" aria-label="More for ${esc(g.t)}" aria-haspopup="true" aria-expanded="${goalMenu === g.id}">${ICON_DOTS}</button>${right}${goalMenu === g.id ? `<div class="gpop" role="menu"><button role="menuitem" data-goal="${esc(g.id)}">Open goal</button><button role="menuitem" data-gedit="${esc(g.id)}">Edit</button></div>` : ''}</div>`;
+      out += `<div class="gcard${done ? ' done' : ''}${on ? ' on' : goalFilter ? ' mut' : ''}${goalMenu === g.id ? ' menu' : ''}"><button class="gtext" data-gfocus="${esc(g.id)}" aria-pressed="${on}" aria-label="Highlight the reminders for: ${esc(g.t)}"><span class="gname">${/^[ms]/.test(key) && !g.vb ? msNum({ key, g }) : ''}${esc(g.t)} <i class="gfor">(${esc(goalKeyLabel(key))})</i></span>${meta}${helps(g)}</button><button class="gdots" data-gdots="${esc(g.id)}" aria-label="More for ${esc(g.t)}" aria-haspopup="true" aria-expanded="${goalMenu === g.id}">${ICON_DOTS}</button>${right}${goalMenu === g.id ? `<div class="gpop" role="menu">${/^[ms]/.test(key) && !g.vb ? `<button role="menuitem" data-gwk="${esc(g.id)}">Add weekly goal</button>` : ''}<button role="menuitem" data-goal="${esc(g.id)}">Edit</button><button role="menuitem" class="danger" data-gdel="${esc(g.id)}">Delete</button></div>` : ''}</div>`;
     });
     if (goalEdit === own + '|new') out += goalFormHtml(own, null);
-    else if (goalPeriod(own)[1] >= today()) out += `<button class="gset${list.length ? ' slim' : ''}" id="p-goaladd">${list.length ? '+ Add another goal' : '+ Add a goal'}</button>`;
+    else if (goalPeriod(own)[1] >= today()) out += plan.view === 'month' ? `<button class="gset" id="p-goaladd">${list.length ? '+ Add another milestone' : '+ Add a milestone'}</button>` : `<button class="gset${list.length ? ' slim' : ''}" id="p-goaladd">${list.length ? '+ Add another goal' : '+ Add a goal'}</button>`;
     return `<div class="glist">${out}</div>`;
   }
   /** The goals a reminder counts toward on day k (a repeating one only counts inside the goal's period). */
@@ -1897,12 +2047,12 @@
   }
   /** Goals to choose from: this week's, then the month's, then the year's. */
   function pickTree(list, on, attr, val) {
-    const td = today(), kind = (x) => (x.key[0] === 's' ? 'y' : x.key[0]);
+    const td = today(), kind = (x) => (x.key[0] === 's' ? (x.g.vb ? 'y' : 'm') : x.key[0]);
     return '<div class="ptree">' + ['w', 'm', 'y'].map((k) => {
       const part = list.filter((x) => kind(x) === k);
-      return part.length ? `<b class="ttl">${{ w: 'Weekly', m: 'Monthly', y: 'Yearly' }[k]} goal${part.length > 1 ? 's' : ''}</b>` + part.map(({ key, g }, i) => {
+      return part.length ? `<b class="ttl">${{ w: part.length > 1 ? 'Weekly goals' : 'Weekly goal', m: part.length > 1 ? 'Milestones' : 'Milestone', y: part.length > 1 ? 'Visions' : 'Vision' }[k]}</b>` + part.map(({ key, g }, i) => {
         const now = key[0] !== 's' && inGoal(key, td);
-        return `<button type="button" class="uprow" ${attr}="${esc(val ? val(part[i]) : g.id)}" data-gid="${esc(g.id)}" role="checkbox" aria-checked="${!!on(g.id)}"><span class="sbox">${ICON_CHECK}</span><span class="upt">${esc(g.t)}</span>${now ? '' : `<small>${esc(goalKeyLabel(key))}</small>`}</button>`;
+        return `<button type="button" class="uprow" ${attr}="${esc(val ? val(part[i]) : g.id)}" data-gid="${esc(g.id)}" role="checkbox" aria-checked="${!!on(g.id)}"><span class="sbox">${ICON_CHECK}</span><span class="upt">${kind(part[i]) === 'm' ? msNum(part[i]) : ''}${esc(g.t)}</span>${now ? '' : `<small>${esc(goalKeyLabel(key))}</small>`}</button>`;
       }).join('') : '';
     }).join('') + '</div>';
   }
@@ -1938,10 +2088,19 @@
     if (f && v && v !== f.g.t) editGoals((G) => { G[f.key].find((x) => x.id === f.g.id).t = v; });
   }
   const goalTrail = []; // a smaller goal opened from a bigger one: Back returns to the bigger one
+  /** Delete a goal, with Undo. */
+  function deleteGoal(f) {
+    const copy = Object.assign({}, f.g, { links: (f.g.links || []).slice() }), at = (goalsMap()[f.key] || []).indexOf(f.g);
+    if (goalOpen === f.g.id) { goalOpen = null; $('#goalsheet').classList.remove('on'); }
+    if (goalFilter === f.g.id) goalFilter = null;
+    goalMenu = null;
+    editGoals((G) => { G[f.key] = G[f.key].filter((x) => x.id !== copy.id); });
+    toast('Goal deleted', false, { label: 'Undo', fn: () => editGoals((G) => { const l = (G[f.key] || []).slice(); l.splice(Math.max(0, at), 0, copy); G[f.key] = l; }) });
+  }
   function openGoal(id, isBack) {
     if (!findGoal(id)) return;
     if (goalOpen && goalOpen !== id && !isBack) goalTrail.push(goalOpen);
-    goalMenu = null;
+    if (goalMenu) { goalMenu = null; if (cur === 'plan') renderPlan(); }
     if (goalOpen) { saveGoalName(); $('#g-title').blur(); }
     goalOpen = id;
     $('#goalsheet').classList.add('on');
@@ -1971,7 +2130,11 @@
       const kc = goalCount(x.key, x.g), kd = goalIsDone(x.key, x.g);
       return `<div class="gkid${kd ? ' done' : ''}" style="margin-left:${deep * 18}px"><button class="gkbtn" data-goal="${esc(x.g.id)}" aria-label="Open smaller goal: ${esc(x.g.t)}"><small>${esc(goalKeyLabel(x.key))}</small><span class="gkt"><b>${esc(x.g.t)}</b><i>${kd ? ICON_CHECK : kc.total ? kc.done + ' of ' + kc.total : ''}</i></span>${kc.total ? `<span class="gkbar"><span style="width:${Math.round(100 * kc.done / kc.total)}%"></span></span>` : ''}</button>${deep ? '' : `<button class="sdel" data-gkidout="${esc(x.g.id)}" aria-label="Unlink ${esc(x.g.t)}">${X}</button>`}</div>` + tree(x.key, x.g.id, deep + 1);
     }).join('');
-    $('#g-kids').innerHTML = tree(key, g.id, 0);
+    const vision = key[0] === 'y' || g.vb;
+    $('#goalsheet').classList.toggle('vis', !!vision);
+    $('#g-kids').innerHTML = vision
+      ? msList(key, g.id).map((x) => `<div class="gms${goalIsDone(x.key, x.g) ? ' done' : ''}">${msNum(x)}<span><small>${esc(msLabel(x.key))}</small><b>${esc(x.g.t)}</b></span></div>`).join('') + `<button type="button" class="gset vgset" data-gaddms="${esc(g.id)}">+ Add a milestone</button>`
+      : tree(key, g.id, 0);
     const ups = biggerGoals(key);
     $('#g-ups').innerHTML = ups.length ? `<small class="upl">Helps achieve</small>${upRows(ups, (id) => (g.up || []).includes(id), 'data-gup')}` : '';
     if (key[0] === 's') $('#g-ups').insertAdjacentHTML('beforeend', `<button type="button" class="uprow" data-gvb="${esc(g.id)}" role="checkbox" aria-checked="${!!g.vb}"><span class="sbox">${ICON_CHECK}</span><span class="upt">Show on my vision board</span></button>`);
@@ -3921,19 +4084,26 @@ ${planForAI()}`;
     if (ds.ymile) {
       const [gid, mk, mid] = ds.ymile.split('|');
       if (!mid && mk < today().slice(0, 7)) return;
+      if (mid) { // a month with a milestone opens that month: its milestone and its weeks
+        planStep(); plan.view = 'month'; plan.at = mk === today().slice(0, 7) ? today() : mk + '-01';
+        goalFilter = goalEdit = null; msFocus = null; renderPlan(); scrollPlanTop(); return;
+      }
       openVision(gid);
-      if (mid) msOpen = mid; else { msForm = true; msPick = [mk]; }
+      if (!mid) { msForm = true; msPick = [mk]; } else msFocus = mid; // a month with a milestone opens with its weeks closed: tap the milestone to see them
       renderVision();
       if (!mid) { const i = $('#ms-in'); if (i) { i.focus(); i.scrollIntoView({ block: 'center' }); } }
       return;
     }
     if (ds.vsphoto) { if (vbImg[ds.vsphoto]) openVbMenu('goal', ds.vsphoto); else vbPick(ds.vsphoto); return; }
+    if (ds.msopen && msFocus && ds.msopen !== msFocus) { msFocus = null; msRedraw(); return; }
     if (ds.msopen) { msOpen = msOpen === ds.msopen ? null : ds.msopen; wkForm = null; msRedraw(); return; }
+    if (ds.msadd && msFocus) { msFocus = null; msRedraw(); return; }
     if (ds.msadd) { msForm = true; msPick = []; wkForm = null; msRedraw(); const i = $('#ms-in'); if (i) { i.focus(); i.scrollIntoView({ block: 'center' }); } return; }
-    if (ds.msm) { const v = ($('#ms-in') || {}).value || ''; msPick = msPick.length === 1 && msPick[0] !== ds.msm ? [msPick[0], ds.msm] : [ds.msm]; msRedraw(); $('#ms-in').value = v; return; }
+    if (ds.msm) { const v = ($('#ms-in') || {}).value || ''; msPick = msPick.includes(ds.msm) ? msPick.filter((m) => m !== ds.msm) : msPick.concat([ds.msm]); msRedraw(); $('#ms-in').value = v; return; }
     if (ds.msx) { msForm = false; msPick = []; msRedraw(); return; }
     if (ds.mssave) { saveMilestone(); return; }
-    if (ds.wkadd) { wkForm = ds.wkadd; msRedraw(); const i = $('#wk-in'); if (i) { i.focus(); i.scrollIntoView({ block: 'center' }); } return; }
+    if (ds.wkadd) { openWeekSheet(ds.wkadd); return; }
+    if (ds.wkadd_old) { wkForm = ds.wkadd; msRedraw(); const i = $('#wk-in'); if (i) { i.focus(); i.scrollIntoView({ block: 'center' }); } return; }
     if (ds.wkx) { wkForm = null; msRedraw(); return; }
     if (ds.wksave) { saveWeekGoal(ds.wksave); return; }
     if (ds.vbword) { openVbMenu('word', ds.vbword); return; }
@@ -3948,6 +4118,11 @@ ${planForAI()}`;
     if (ds.gconnect) { const f = pickFor && findGoal(pickFor.gid), up = ds.gconnect; if (f) { editGoals((G) => { const g = G[f.key].find((x) => x.id === f.g.id); g.up = g.up.includes(up) ? g.up.filter((x) => x !== up) : g.up.concat(up); }); renderGoalPick(); } return; }
     if (ds.mall) { if (monthOpen.weeks.has(ds.mall)) monthOpen.weeks.delete(ds.mall); else monthOpen.weeks.add(ds.mall); renderPlan(); return; }
     if (ds.starit) { const t = findTask(ds.starit); if (t) starTask(t, ds.day || plan.at); return; }
+    if (ds.wkweek && wkS) { if (wkS.weeks.has(ds.wkweek)) wkS.weeks.delete(ds.wkweek); else { if (!wkS.weeks.size) wkS.dows = new Set([0, 1, 2, 3, 4, 5, 6]); wkS.weeks.add(ds.wkweek); } renderWeekSheet(); return; }
+    if (ds.wkday && wkS) { const i = Number(ds.wkday); if (wkS.dows.has(i)) wkS.dows.delete(i); else wkS.dows.add(i); renderWeekSheet(); return; }
+    if (ds.gwk) { goalMenu = null; renderPlan(); openWeekSheet(ds.gwk); return; }
+    if (ds.gdel) { const f = findGoal(ds.gdel); if (f) deleteGoal(f); return; }
+    if (ds.gaddms) { const id = ds.gaddms; if ($('#goalsheet').classList.contains('on')) closeGoal(); openVision(id); msForm = true; msPick = []; renderVision(); const i = $('#ms-in'); if (i) i.focus(); return; }
     if (ds.gdots) { goalMenu = goalMenu === ds.gdots ? null : ds.gdots; renderPlan(); return; }
     if (ds.spanup) { const on = !spanUp.has(ds.spanup); if (on) spanUp.add(ds.spanup); else spanUp.delete(ds.spanup); renderSpan(); return; }
     if (ds.gvb) { const f = findGoal(ds.gvb); if (f) setVision(ds.gvb, !f.g.vb); return; }
@@ -3975,7 +4150,7 @@ ${planForAI()}`;
     if (ds.pmonth && monthSel.size) { pickMonth(ds.pmonth); return; }
     if (ds.pmonth) { planStep(); plan.view = 'month'; plan.at = ds.pmonth === today().slice(0, 7) ? today() : ds.pmonth + '-01'; goalEdit = null; renderPlan(); scrollPlanTop(); return; }
     if (ds.time) { const t = findTask(ds.time); if (t) openQuick(ds.day, t, true); return; }
-    if (ds.add) { openQuick(ds.add === 'selected' ? selDay : today()); return; }
+    if (ds.add) { openQuick(ds.add === 'selected' ? selDay : /^\d{4}-/.test(ds.add) ? ds.add : today()); return; }
     if (ds.pick) { selDay = ds.pick; const p = parse(selDay); if (p.getMonth() !== viewMonth.getMonth()) viewMonth = new Date(p.getFullYear(), p.getMonth(), 1); renderCalendar(); return; }
     if (ds.tog) {
       const on = !el.classList.contains('on');
@@ -4096,6 +4271,10 @@ ${planForAI()}`;
       case 'sp-no': closeSpan(); break;
       case 'p-vbprint': printVision(); break;
       case 'p-goaladd': startGoalEdit(); break;
+      case 'aw-yes': startWeekGoal(); break;
+      case 'aw-no': closeAsk(); break;
+      case 'wk-save': saveWeekSheet(); break;
+      case 'wk-cancel': closeWeekSheet(); break;
       case 'p-goalcancel': goalEdit = null; renderPlan(); break;
       case 'p-goalsave': saveGoal(); break;
       case 'g-ok': closeGoal(); break;
@@ -4105,10 +4284,7 @@ ${planForAI()}`;
       case 'g-delete': {
         const f = goalOpen && findGoal(goalOpen);
         if (!f) break;
-        const copy = Object.assign({}, f.g, { links: (f.g.links || []).slice() }), at = (goalsMap()[f.key] || []).indexOf(f.g);
-        goalOpen = null; $('#goalsheet').classList.remove('on');
-        editGoals((G) => { G[f.key] = G[f.key].filter((x) => x.id !== copy.id); });
-        toast('Goal deleted', false, { label: 'Undo', fn: () => editGoals((G) => { const l = (G[f.key] || []).slice(); l.splice(Math.max(0, at), 0, copy); G[f.key] = l; }) });
+        deleteGoal(f);
         break;
       }
       case 'set-qx': $('#set-q').value = ''; filterSettings(); $('#set-q').focus(); break;

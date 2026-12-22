@@ -109,10 +109,11 @@
 
   <!-- YOUR PLAN (opened by tapping "Today's plan") -->
   <section class="screen" id="s-plan">
+    <button type="button" class="pside l" id="p-side-l" hidden><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><button type="button" class="pside r" id="p-side-r" hidden><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
     <div class="scroll">
       <div class="phead">
         <button class="iconbtn" id="p-back" aria-label="Back"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
-        <div><h1 id="p-title"></h1><span id="p-sub"></span><button type="button" id="p-vis" class="hide"></button><button type="button" id="p-ms" class="hide"></button></div>
+        <div><h1 id="p-title"></h1><span id="p-sub"></span><button type="button" id="p-vis" class="hide"></button><button type="button" id="p-ms" class="hide"></button><span id="p-wk" class="hide">No weekly goal</span></div>
       </div>
       <div class="seg" role="tablist" aria-label="Plan for a">
         <button role="tab" data-pv="day" aria-selected="false">Day</button>
@@ -310,6 +311,14 @@
     <div class="lfoot"><button type="button" class="del ldel" id="g-delete">Delete goal</button></div>
   </div>
 </div>
+<div id="wksheet" role="dialog" aria-modal="true" aria-labelledby="wk-for"><div class="rmcard">
+  <small class="wkl">Weekly goal for</small><b id="wk-for"></b>
+  <input id="wk-what" maxlength="120" enterkeyhint="done" autocomplete="off" placeholder="What will you do?" aria-label="What will you do?">
+  <small class="wkl" id="wk-wl">Which week?</small><div id="wk-weeks"></div>
+  <small class="wkl" id="wk-dl" hidden>Which days?</small><div id="wk-days" hidden></div>
+  <div class="awb"><button type="button" id="wk-cancel">Cancel</button><button type="button" class="gpdone" id="wk-save">Pick a week</button></div>
+</div></div>
+<div id="askweek" role="dialog" aria-modal="true" aria-labelledby="aw-title"><div class="rmcard"><b id="aw-title"></b><p class="awp">Weekly goals become your reminders for those days.</p><div class="awb"><button type="button" id="aw-no">Not now</button><button type="button" class="gpdone" id="aw-yes">Add a weekly goal</button></div></div></div>
 <div id="goalpick" role="dialog" aria-modal="true" aria-labelledby="gp-title">
   <div class="rmcard">
     <b id="gp-title">Add to a goal</b>
