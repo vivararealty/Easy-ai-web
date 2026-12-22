@@ -1193,8 +1193,7 @@ html #s-list .lmini .lmbtn,html.web #s-list .lmini .lmbtn{width:40px;height:44px
 html #s-list .lmini .lmbtn svg{width:18px;height:18px}
 html #s-list .lmini .lmbtn.red,html.web #s-list .lmini .lmbtn.red{color:#b4321f}
 /* a yearly goal tapped in Year: the other goals step aside, the months show its milestones */
-#p-goal.bigf .gcard.mut,#p-goal.bigf .gset{display:none}
-#p-body.bigf>.rest{display:none}
+#p-goal.bigf .gcard.mut,#p-goal.bigf .gset,#p-body.bigf>.rest{opacity:.07;transition:opacity .15s}
 .ytile.ms{text-align:left}
 .ytile.ms b{display:flex;align-items:center;justify-content:space-between;gap:6px}
 .ytile.ms .ringwrap svg,.ytile.ms .vok{width:20px;height:20px}
@@ -1302,3 +1301,57 @@ html.dark .ytile .yml .unset,html.dark .ytile .yms .unset{color:#f08a7c}
   #s-plan{position:relative}
 }
 #s-plan img{-webkit-user-drag:none;user-select:none}
+
+#wk-weeks{display:block;overflow:visible;max-height:46vh;overflow-y:auto}
+#wk-weeks .wkg{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+#wk-weeks .wkg+.wkm{margin-top:8px}
+#wk-weeks .wkm{display:block;margin:0 0 4px 2px;font-size:12px;font-weight:700;color:var(--mute)}
+#wk-weeks button{min-width:0;padding:8px 4px;text-align:center}
+#wk-weeks button b{font-size:13px;white-space:nowrap}#wk-weeks button small{display:block;font-size:12px;margin-top:2px}
+#wk-weeks button b{font-size:15px}#wk-weeks button{padding:9px 2px}
+
+/* a tapped vision: its months light up in place, the rest fade; nothing changes size or moves */
+.ytile{position:relative;transition:opacity .15s,box-shadow .15s}
+.ytile.fmut{opacity:.07}
+.ytile.fhas{box-shadow:inset 0 0 0 2px var(--blue)}
+.ytile .fring{position:absolute;top:10px;right:10px;line-height:0}
+.ytile .fring svg{width:20px;height:20px}
+.ytile .yml .fo{opacity:.25}
+
+#p-body.fdays #p-weeks .day:not(.flit),#p-body.fdays #p-weeks .mwb b>.mm:not(.lit),#p-body.fdays #p-weeks .wdow{opacity:.07;transition:opacity .15s}
+#p-body.fdays #p-weeks .mwb:not(.wlit) b{opacity:.07;transition:opacity .15s}
+#p-body.fdays #p-weeks .day.flit{box-shadow:inset 0 0 0 2px var(--ok)}
+
+/* pop-ups keep the full screen height, so the keyboard can't shove them; their card glides up by the keyboard's height instead */
+#sheet,#movesheet,#quick,#rowmenu,#goalsheet,#goalpick,#vbmenu,#spansheet,#vsheet,#askweek,#wksheet{inset:auto;top:0;left:0;right:0;height:var(--kbh,100%);padding-bottom:calc(10px + var(--kb,0px));transition:padding-bottom .28s cubic-bezier(.2,.8,.2,1)}
+#sheet,#movesheet{padding-bottom:var(--kb,0px)}
+#sheet>*,#movesheet>*,#quick>*,#rowmenu>*,#goalsheet>*,#goalpick>*,#vbmenu>*,#spansheet>*,#vsheet>*,#askweek>*,#wksheet>*{max-height:calc(var(--kbh,100vh) - var(--kb,0px) - 24px);overflow-y:auto;transition:max-height .28s cubic-bezier(.2,.8,.2,1)}
+@media (min-width:900px){ html.web #vsheet{padding-bottom:10px} }
+#p-weeks .mwb b .mm.wg{color:var(--ok);font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:60%}
+#p-weeks .mwb b{display:flex;align-items:baseline;min-width:0}
+#p-weeks .mwb b .mm.wg{flex:0 1 auto!important;min-width:0}
+
+/* a day with a goal's reminder: a faint green wash, the dot or count green */
+.grid .day.gday{background:rgba(47,122,63,.09)}
+html.dark .grid .day.gday{background:rgba(92,194,122,.12)}
+.grid .day.gday.sel{background:var(--ink)}html.dark .grid .day.gday.sel{background:#f1f0f5}
+.grid .day.gday.sel i{background:#fff}
+
+/* a milestone's sheet: its weekly goals, then a faint arrow for the rest */
+#goalsheet.msv:not(.more) #g-prog,#goalsheet.msv:not(.more) #g-items,#goalsheet.msv:not(.more) #g-hint,#goalsheet.msv:not(.more) #g-ups,#goalsheet.msv:not(.more) .lfoot{display:none}
+#goalsheet.msv #g-items{display:none}
+.gwk .sbtn{display:flex;align-items:center;gap:12px;width:100%;padding:10px 0;text-align:left}
+.gwk .stx{flex:1;min-width:0}.gwk .stx small{display:block;font-size:12px;color:var(--mute)}.gwk .stx b{font-size:16px}
+.gwk i{font-style:normal;font-size:13px;font-weight:700;color:var(--blue)}
+.gwk.done .stx b{color:var(--faint);text-decoration:line-through}
+.gwk+.gwk{border-top:1px solid var(--divider)}
+#goalsheet .vgset{margin-top:10px}
+.gmore{display:flex;margin:6px auto 0;width:44px;height:32px;align-items:center;justify-content:center;color:var(--faint);opacity:.5;border-radius:10px}
+.gmore:hover{opacity:1}
+.gwk.done .sbox{background:var(--blue);border-color:var(--blue);color:#fff}.gwk .sbox svg{width:14px;height:14px}html.dark .gwk.done .sbox{border-color:var(--blue)}
+
+.gwl{display:flex;flex-direction:column;gap:2px;margin-top:4px}
+.gwb{display:flex;align-items:center;gap:8px;font-size:15px;color:var(--ink)}.gwb .bul{flex:none}
+.gwb.done span{color:var(--faint);text-decoration:line-through}
+#p-vis b{font-weight:800;color:var(--ink)}
+#s-plan.mview #p-title,#s-plan.mview #p-sub{cursor:pointer}
