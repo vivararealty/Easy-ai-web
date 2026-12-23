@@ -789,7 +789,7 @@
     const tied = new Set();
     Object.entries(goalsMap()).filter(([k]) => /^[ms]/.test(k) && monthsOf(k).includes(mk)).forEach(([, l]) => l.forEach((g) => { if (!g.vb) (g.up || []).forEach((id) => tied.add(id)); }));
     const vis = visList('y:' + y);
-    box.innerHTML = `<div class="planhead"><h2>Milestones</h2><span>${esc(MON[viewMonth.getMonth()])} · monthly</span></div>`
+    box.innerHTML = `<div class="planhead"><h2>Milestones <i class="cmh">(${esc(MON[viewMonth.getMonth()])} · monthly)</i></h2></div>`
       + (vis.length ? `<p class="cvl">${vis.map((v, i) => { const t = (i + 1) + '. ' + esc(v.g.t); return tied.has(v.g.id) ? `<b>${t}</b>` : t; }).join('<i aria-hidden="true"> · </i>')}</p>` : '')
       + `<div id="p-goal">${goalsHtml(null)}</div>`;
     box.classList.toggle('fmode', !!focusIds);
