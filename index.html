@@ -115,7 +115,7 @@
     <div class="scroll">
       <div class="phead">
         <button class="iconbtn" id="p-back" aria-label="Back"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
-        <div><h1 id="p-title"></h1><span id="p-sub"></span><button type="button" id="p-vis" class="hide"></button><button type="button" id="p-ms" class="hide"></button><span id="p-wk" class="hide">No weekly goal</span></div>
+        <div><h1 id="p-title"></h1><span id="p-sub"></span><button type="button" id="p-vis" class="hide"></button><button type="button" id="p-ms" class="hide"></button><span id="p-wk" class="hide">No week planned</span></div>
       </div>
       <div class="seg" role="tablist" aria-label="Plan for a">
         <button role="tab" data-pv="day" aria-selected="false">Day</button>
@@ -315,16 +315,16 @@
   </div>
 </div>
 <div id="wksheet" role="dialog" aria-modal="true" aria-labelledby="wk-for"><div class="rmcard">
-  <small class="wkl">Weekly goal for</small><b id="wk-for"></b>
+  <small class="wkl">Plan for</small><b id="wk-for"></b>
   <input id="wk-what" maxlength="120" enterkeyhint="done" autocomplete="off" placeholder="What will you do?" aria-label="What will you do?">
   <button type="button" id="wk-same" class="wksame"></button>
   <small class="wkl" id="wk-wl">Which week?</small><div id="wk-weeks"></div>
   <small class="wkl" id="wk-dl" hidden>Which days?</small><div id="wk-days" hidden></div>
   <div class="awb"><button type="button" id="wk-cancel">Cancel</button><button type="button" class="gpdone" id="wk-save">Pick a week</button></div>
 </div></div>
-<div id="askweek" role="dialog" aria-modal="true" aria-labelledby="aw-title"><div class="rmcard"><b id="aw-title"></b><p class="awp">Weekly goals become your reminders for those days.</p><div class="awb"><button type="button" id="aw-no">Not now</button><button type="button" class="gpdone" id="aw-yes">Add a weekly goal</button></div></div></div>
+<div id="askweek" role="dialog" aria-modal="true" aria-labelledby="aw-title"><div class="rmcard"><b id="aw-title"></b><p class="awp">Each week you plan becomes reminders on those days.</p><div class="awb"><button type="button" id="aw-no">Not now</button><button type="button" class="gpdone" id="aw-yes">Plan a week</button></div></div></div>
 <div id="allsheet" role="dialog" aria-modal="true" aria-labelledby="ag-title">
-  <div class="rmcard"><b id="ag-title">All visions, milestones and weekly goals</b><div id="ag-list"></div></div>
+  <div class="rmcard"><div id="ag-title">My visions</div><div id="ag-list"></div></div>
 </div>
 <div id="goalpick" role="dialog" aria-modal="true" aria-labelledby="gp-title">
   <div class="rmcard">
@@ -337,12 +337,12 @@
 <div id="spansheet" role="dialog" aria-modal="true" aria-labelledby="sp-title">
   <div class="rmcard">
     <b id="sp-title"></b>
-    <input id="sp-in" class="field" maxlength="120" placeholder="What’s the milestone?" aria-label="Milestone" enterkeyhint="done" autocomplete="off">
+    <input id="sp-in" class="field" maxlength="120" placeholder="What will you achieve?" aria-label="Name" enterkeyhint="done" autocomplete="off">
     <div id="sp-ups" class="ups"></div>
-    <div class="gacts"><button type="button" id="sp-no">Cancel</button><button type="button" class="gsave" id="sp-yes">Save milestone</button></div>
+    <div class="gacts"><button type="button" id="sp-no">Cancel</button><button type="button" class="gsave" id="sp-yes">Save</button></div>
   </div>
 </div>
-<div id="selbar" role="region" aria-label="Selected months"><button type="button" id="sel-x" aria-label="Clear the selected months"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button><span id="sel-t" role="status"></span><button type="button" id="sel-go">Add milestone</button></div>
+<div id="selbar" role="region" aria-label="Selected months"><button type="button" id="sel-x" aria-label="Clear the selected months"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button><span id="sel-t" role="status"></span><button type="button" id="sel-go">Add a goal</button></div>
 <div id="toast" role="status"><span id="toast-t"></span><button id="toast-undo" class="hide">Undo</button></div>
 
 <div id="lock" role="dialog" aria-modal="true" aria-labelledby="lk-sub">
