@@ -1405,3 +1405,11 @@ html.qon .fabwrap{opacity:0;pointer-events:none}
   html.web #s-today .plan{padding:26px 4px 60px}
   html.web #s-today .briefcard{max-width:440px}
 }
+
+.vml{margin-top:6px}.vml .gwb small{margin-left:auto;padding-left:10px;font-size:12px;color:var(--mute);white-space:nowrap}
+.vml .gwb{width:100%}
+@keyframes calIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.calgoals.enter{animation:calIn .32s cubic-bezier(.2,.8,.2,1)}
+@media (prefers-reduced-motion:reduce){.calgoals.enter{animation:none}}
+.gpunstar{display:block;margin:10px auto 0;color:var(--mute);font-size:14px}
+.stap{cursor:pointer;display:inline-flex;padding:4px;margin:-4px 0 -4px -4px}

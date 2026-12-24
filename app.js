@@ -661,7 +661,7 @@
       return `<div class="row${done ? ' done' : ''}${t.id === nextId ? ' next' : ''}${t.star ? ' starred' : ''}${mut(t.id)}">
         <button class="tm${t.time ? '' : ' any'}" data-time="${esc(t.id)}" data-day="${day}" aria-label="Change time for ${esc(t.title)}">${t.time ? esc(fmt12full(t.time)) : 'Any time'}</button>
         <button class="chk" data-done="${esc(t.id)}" data-day="${day}" aria-label="${done ? 'Mark not done' : 'Mark done'}: ${esc(t.title)}">${!done && sc.total ? `<span class="ringwrap">${ringSvg(sc.done, sc.total)}</span>` : `<span>${done ? ICON_CHECK : ''}</span>`}</button>
-        <button class="tibtn" data-edit="${esc(t.id)}" data-day="${day}" aria-label="Open ${esc(t.title)}${sc.total ? ', ' + sc.done + ' of ' + sc.total + ' steps done' : ''}"><span class="ti">${t.star && !stars ? ICON_STAR : ''}${esc(stripLinks(t.title) || hostOf(links[0] || '') || t.title)}</span>${meta.length ? `<span class="meta">${meta.join('<span aria-hidden="true">·</span>')}</span>` : ''}</button>
+        <button class="tibtn" data-edit="${esc(t.id)}" data-day="${day}" aria-label="Open ${esc(t.title)}${sc.total ? ', ' + sc.done + ' of ' + sc.total + ' steps done' : ''}"><span class="ti">${t.star && !stars ? `<span class="stap" data-staropts="${esc(t.id)}" data-day="${day}" role="button" aria-label="Star options: which goal it's for">${ICON_STAR}</span>` : ''}${esc(stripLinks(t.title) || hostOf(links[0] || '') || t.title)}</span>${meta.length ? `<span class="meta">${meta.join('<span aria-hidden="true">·</span>')}</span>` : ''}</button>
         ${stars ? `<button class="sbt${t.star ? ' on' : ''}" data-starit="${esc(t.id)}" aria-pressed="${!!t.star}" aria-label="${t.star ? 'Not a priority' : 'Make a priority'}: ${esc(t.title)}">${ICON_STAR}</button>` : done ? '<span></span>' : `<button class="mv" data-move="${esc(t.id)}" data-day="${day}" aria-label="Move ${esc(t.title)} to the next day">${ICON_MOVE}</button>`}
       </div>`;
     }).join('');
@@ -738,10 +738,10 @@
   viewMonth.setDate(1);
   let calYear = false;
   // Calendar and Vision are twins: the same month and day, with Vision adding the month's milestones and weekly goals
-  let calVis = false;
+  let calVis = false, calEnter = false;
   function openMonthVision(mk) {
     const td = today();
-    calVis = true; calYear = false;
+    calVis = true; calEnter = true; calYear = false;
     viewMonth = new Date(Number(mk.slice(0, 4)), Number(mk.slice(5, 7)) - 1, 1);
     if (selDay.slice(0, 7) !== mk) selDay = mk === td.slice(0, 7) ? td : mk + '-01';
     goalFilter = goalEdit = null; goalMenu = null;
@@ -795,6 +795,7 @@
       + (vis.length ? `<p class="cvl">${vis.map((v, i) => { const t = (i + 1) + '. ' + esc(v.g.t); return tied.has(v.g.id) ? `<b>${t}</b>` : t; }).join('<i aria-hidden="true"> · </i>')}</p>` : '')
       + `<div id="p-goal">${goalsHtml(null)}</div>`;
     box.classList.toggle('fmode', !!focusIds);
+    if (calEnter) { calEnter = false; box.classList.remove('enter'); void box.offsetWidth; box.classList.add('enter'); }
   }
   function renderCalendar() {
     paintToday();
@@ -1070,7 +1071,7 @@
     }
     const ny = new Date().getFullYear(), to = y === ny ? ny + 1 : ny;
     void to; // other years: tap the year at the top
-    return `<p class="ysec">Milestones <span>· monthly, to reach your visions</span></p><div class="ygrid">${tiles}</div><p class="ylg"><i aria-hidden="true"></i>Red: no weekly goal yet</p>`;
+    return `<p class="ysec">Milestones <span>· monthly, to reach your visions</span></p><div class="ygrid">${tiles}</div><p class="ylg"><i aria-hidden="true"></i>Red: this monthly milestone has no weekly goal set to achieve it</p>`;
   }
   // with several goals, tapping one keeps its reminders bright and mutes the rest; tapping it again shows all
   let goalFilter = null, focusIds = null, focusRows = [], goalMenu = null;
@@ -1851,7 +1852,7 @@
     if (!f || !/^[wms]/.test(key) || f.g.vb) return;
     const [a, b] = goalPeriod(key), td = today(), start = a < td ? td : a;
     if (start > b) return;
-    const week = key[0] === 'w', t = { id: uid(), title: f.g.t, date: start, time: null, remind: null, repeat: week ? 'daily' : 'weekly', until: b, notes: '', done: false, doneDates: [], skipDates: [], created: Date.now() };
+    const week = key[0] === 'w', t = { id: uid(), title: f.g.t, date: start, time: null, remind: null, repeat: week ? 'daily' : 'weekly', until: b, notes: '', done: false, doneDates: [], skipDates: [], created: Date.now(), star: true };
     S.tasks.push(t);
     if (week) f.g.links = (f.g.links || []).concat(t.id); // the week's goal is done when its days are
     save(); renderAll();
@@ -1935,14 +1936,14 @@
     $('#wk-save').disabled = !n;
   }
   function saveWeekSheet() {
-    const v = ($('#wk-what').value || '').replace(/\s+/g, ' ').trim().slice(0, 120), ms = findGoal(wkS.ms);
-    if (!v) { $('#wk-what').focus(); toast('What will you do?'); return; }
+    const ms = findGoal(wkS.ms), v = (($('#wk-what').value || '').replace(/\s+/g, ' ').trim() || (ms ? ms.g.t : '')).slice(0, 120);
+    if (!v) return;
     const plan_ = ms ? wkPicked() : [];
     if (!plan_.length) return;
     let total = 0, last = '';
     const adds = plan_.map(({ w, days }) => {
       const ids = [], all = days.length === wkDaysOf(w).length && days.length > 1;
-      const mk = (date, rep) => { const t = { id: uid(), title: v, date, time: null, remind: null, repeat: rep ? 'daily' : null, notes: '', done: false, doneDates: [], skipDates: [], created: Date.now() }; if (rep) t.until = days[days.length - 1]; S.tasks.push(t); ids.push(t.id); };
+      const mk = (date, rep) => { const t = { id: uid(), title: v, date, time: null, remind: null, repeat: rep ? 'daily' : null, notes: '', done: false, doneDates: [], skipDates: [], created: Date.now(), star: true }; if (rep) t.until = days[days.length - 1]; S.tasks.push(t); ids.push(t.id); };
       if (all) mk(days[0], true); else days.forEach((d) => mk(d, false));
       total += days.length; last = days[days.length - 1];
       return { key: 'w:' + w, g: { id: 'g' + uid().slice(1), t: v, done: false, links: ids, up: [ms.g.id] } };
@@ -2067,6 +2068,8 @@
       if (goalEdit === key + '|' + g.id) { out += goalFormHtml(key, g); return; }
       const c = goalCount(key, g), done = goalIsDone(key, g);
       const mile = /^[ms]/.test(key) && !g.vb, wks = mile ? smallerGoals(key, g.id).filter((x) => x.key[0] === 'w').sort((x, y) => x.key.localeCompare(y.key)) : [];
+      const vms = (key[0] === 'y' || g.vb) ? smallerGoals(key, g.id).filter(isMilestone).sort((a, b) => (msNo(a) || 99) - (msNo(b) || 99)) : [];
+      const msLines = vms.length ? `<span class="gwl vml">${vms.map((x) => `<span class="gwb${goalIsDone(x.key, x.g) ? ' done' : ''}" data-msopen="${esc(monthsOf(x.key)[0])}" role="button" tabindex="0" aria-label="Open ${esc(x.g.t)} in its month">${msNum(x)}<span>${esc(x.g.t)}</span><small>${esc(goalKeyLabel(x.key))}</small></span>`).join('')}</span>` : '';
       const meta = wks.length
         ? `<span class="gwl">${wks.map((x) => `<span class="gwb${goalIsDone(x.key, x.g) ? ' done' : ''}${goalFilter === x.g.id ? ' on' : wks.some((z) => z.g.id === goalFilter) ? ' off' : ''}" data-wkfocus="${esc(x.g.id)}" role="button" tabindex="0" aria-label="Show the days for ${esc(x.g.t)}">${layerNum(x)}<span>${esc(x.g.t)}</span></span>`).join('')}</span>`
         : c.total
@@ -2077,7 +2080,7 @@
         : byGoals(key) && !done ? `<button class="gchk gplus" data-gaddto="${esc(g.id)}" aria-label="${key[0] === 'y' || g.vb ? 'Add a milestone for' : 'Add a weekly goal for'} ${esc(g.t)}">${ICON_ADD}</button>`
         : `<button class="gchk" data-goaldone="${esc(g.id)}" role="checkbox" aria-checked="${done}" aria-label="${KindOf(key, g)} reached"><span>${done ? ICON_CHECK : ''}</span></button>`;
       const on = goalFilter === g.id || wks.some((z) => z.g.id === goalFilter);
-      out += `<div class="gcard${done ? ' done' : ''}${on ? ' on' : goalFilter ? ' mut' : ''}${goalMenu === g.id ? ' menu' : ''}"><button class="gtext" data-gfocus="${esc(g.id)}" aria-pressed="${on}" aria-label="Highlight the reminders for: ${esc(g.t)}"><span class="gname">${layerNum({ key, g })}${esc(g.t)} <i class="gfor">(${esc(goalKeyLabel(key))}${layerWord({ key, g }) ? ' · ' + layerWord({ key, g }) : ''})</i></span>${meta}${mile && plan.view === 'month' ? '' : helps(g)}</button><button class="gdots" data-gdots="${esc(g.id)}" aria-label="More for ${esc(g.t)}" aria-haspopup="true" aria-expanded="${goalMenu === g.id}">${ICON_DOTS}</button>${right}${goalMenu === g.id ? `<div class="gpop" role="menu">${/^[ms]/.test(key) && !g.vb ? `<button role="menuitem" data-gwk="${esc(g.id)}">Add weekly goal</button>` : ''}<button role="menuitem" data-goal="${esc(g.id)}">Edit</button><button role="menuitem" class="danger" data-gdel="${esc(g.id)}">Delete</button></div>` : ''}</div>`;
+      out += `<div class="gcard${done ? ' done' : ''}${on ? ' on' : goalFilter ? ' mut' : ''}${goalMenu === g.id ? ' menu' : ''}"><button class="gtext" data-gfocus="${esc(g.id)}" aria-pressed="${on}" aria-label="Highlight the reminders for: ${esc(g.t)}"><span class="gname">${layerNum({ key, g })}${esc(g.t)} <i class="gfor">(${esc(goalKeyLabel(key))}${layerWord({ key, g }) ? ' · ' + layerWord({ key, g }) : ''})</i></span>${meta}${msLines}${mile && plan.view === 'month' ? '' : helps(g)}</button><button class="gdots" data-gdots="${esc(g.id)}" aria-label="More for ${esc(g.t)}" aria-haspopup="true" aria-expanded="${goalMenu === g.id}">${ICON_DOTS}</button>${right}${goalMenu === g.id ? `<div class="gpop" role="menu">${/^[ms]/.test(key) && !g.vb ? `<button role="menuitem" data-gwk="${esc(g.id)}">Add weekly goal</button>` : ''}<button role="menuitem" data-goal="${esc(g.id)}">Edit</button><button role="menuitem" class="danger" data-gdel="${esc(g.id)}">Delete</button></div>` : ''}</div>`;
     });
     if (goalEdit === own + '|new') out += goalFormHtml(own, null);
     else if (goalPeriod(own)[1] >= today()) out += plan.view === 'month' ? `<button class="gset" id="p-goaladd">${list.length ? '+ Add another milestone' : '+ Add a milestone'}</button>` : `<button class="gset${list.length ? ' slim' : ''}" id="p-goaladd">${own[0] === 'y' ? (list.length ? '+ Add another vision' : '+ Add a vision') : list.length ? '+ Add another weekly goal' : '+ Add a weekly goal'}</button>`;
@@ -2313,6 +2316,7 @@
       return;
     }
     pickFor = { id: t.id, day, starred: !!starred };
+    { const u = $('#gp-unstar'); if (u) u.hidden = !(starred && t.star); }
     renderGoalPick();
     $('#toast').classList.remove('on');
     $('#goalpick').classList.add('on');
@@ -2335,7 +2339,7 @@
     }
     const t = pickFor && findTask(pickFor.id);
     if (!t) return;
-    $('#gp-title').textContent = pickFor.starred ? 'Starred. Which goal is “' + t.title + '” for?' : 'Add “' + t.title + '” to…';
+    $('#gp-title').textContent = pickFor.starred ? 'Which goal is “' + t.title + '” for?' : 'Add “' + t.title + '” to…';
     const choices = goalsForDay(pickFor.day), linked = new Set(choices.filter((x) => (x.g.links || []).includes(t.id)).map((x) => x.g.id));
     $('#gp-list').innerHTML = pickTree(choices, (id) => linked.has(id), 'data-gpick', (x) => x.key + '|' + x.g.id);
   }
@@ -2821,10 +2825,10 @@
   // ---------- priority: hold a reminder, then drag it right ----------
   let toastMore = null;
   /** Star a reminder (tap its star, or hold it). A new star asks which goal it is for, when there are goals that week or month. */
-  function starTask(t, day) {
-    if (t.star) { toggleStar(t); return; }
-    if (!goalsForDay(day).length) { toggleStar(t); return; }
-    snapshot(); t.star = true; save(); renderAll();
+  function starTask(t) { toggleStar(t); } // holding a reminder just stars it (or unstars it)
+  /** Tapping a reminder's star: which goal it's for, or take the star off. */
+  function starOptions(t, day) {
+    if (!goalsForDay(day).length) { toast('Starred. No goals cover this day yet', false, { label: 'Remove star', fn: () => toggleStar(t) }); return; }
     goalPick(t, day, true);
   }
   function toggleStar(t) {
@@ -4181,13 +4185,17 @@ ${planForAI()}`;
   document.addEventListener('click', (e) => {
     const lk = e.target.closest('a.lnk, a.lcard');
     if (lk) { e.preventDefault(); e.stopPropagation(); openLink(lk.getAttribute('href')); return; }
+    const sto = e.target.closest('[data-staropts]');
+    if (sto) { e.stopPropagation(); const t = findTask(sto.dataset.staropts); if (t) starOptions(t, sto.dataset.day || today()); return; }
+    const mso = e.target.closest('[data-msopen]');
+    if (mso) { openMonthVision(mso.dataset.msopen); return; }
     const wkf = e.target.closest('[data-wkfocus]');
     if (wkf) { const id = wkf.dataset.wkfocus; goalMenu = null; goalFilter = goalFilter === id ? null : id; goalEdit = null; renderPlan(); return; }
     const el = e.target.closest('button');
     if (!el) return;
     const ds = el.dataset;
     if (ds.nav) {
-      if (ds.nav === 'vision') { const mk = viewMonth.getFullYear() + '-' + pad(viewMonth.getMonth() + 1); if (cur !== 'calendar' && ['today', 'settings', 'plan', 'history'].includes(cur)) stack.push(cur); calVis = true; calYear = false; goalFilter = goalEdit = null; show('calendar', false); void mk; renderCalendar(); return; }
+      if (ds.nav === 'vision') { const mk = viewMonth.getFullYear() + '-' + pad(viewMonth.getMonth() + 1); if (cur !== 'calendar' && ['today', 'settings', 'plan', 'history'].includes(cur)) stack.push(cur); calVis = true; calEnter = true; calYear = false; goalFilter = goalEdit = null; show('calendar', false); void mk; renderCalendar(); return; }
       if (ds.nav === 'calendar') { calYear = false; calVis = false; goalFilter = goalEdit = null; }
       if (ds.nav === 'today') { stack.length = 0; closeVision(); if ($('#goalsheet').classList.contains('on')) closeGoal(); goalFilter = goalEdit = null; msForm = false; wkForm = null; } // home
       else {
@@ -4275,7 +4283,7 @@ ${planForAI()}`;
     if (ds.glink) { openConnect(ds.glink); return; }
     if (ds.gconnect) { const f = pickFor && findGoal(pickFor.gid), up = ds.gconnect; if (f) { editGoals((G) => { const g = G[f.key].find((x) => x.id === f.g.id); g.up = g.up.includes(up) ? g.up.filter((x) => x !== up) : g.up.concat(up); }); renderGoalPick(); } return; }
     if (ds.mall) { if (monthOpen.weeks.has(ds.mall)) monthOpen.weeks.delete(ds.mall); else monthOpen.weeks.add(ds.mall); renderPlan(); return; }
-    if (ds.starit) { const t = findTask(ds.starit); if (t) starTask(t, ds.day || plan.at); return; }
+    if (ds.starit) { const t = findTask(ds.starit); if (t) { if (t.star) starOptions(t, ds.day || plan.at); else toggleStar(t); } return; }
     if ((ds.wkweek || ds.wkday) && wkS) settleKeyboard();
     if (ds.wkweek && wkS) { if (wkS.weeks.has(ds.wkweek)) wkS.weeks.delete(ds.wkweek); else { if (!wkS.weeks.size) wkS.dows = new Set([0, 1, 2, 3, 4, 5, 6]); wkS.weeks.add(ds.wkweek); } renderWeekSheet(); return; }
     if (ds.wkday && wkS) { const i = Number(ds.wkday); if (wkS.dows.has(i)) wkS.dows.delete(i); else wkS.dows.add(i); renderWeekSheet(); return; }
@@ -4440,6 +4448,7 @@ ${planForAI()}`;
       case 'p-goalsave': saveGoal(); break;
       case 'g-ok': closeGoal(); break;
       case 'gp-done': closeGoalPick(); break;
+      case 'gp-unstar': { const t = pickFor && findTask(pickFor.id); closeGoalPick(); if (t && t.star) toggleStar(t); break; }
       case 'lk-link': lockLink(); break;
       case 'lk-pwgo': lockPassword(); break;
       case 'g-delete': {
