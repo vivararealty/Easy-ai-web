@@ -673,7 +673,9 @@
     const n = nowMins();
     return open.find((t) => t.time && minsOf(t.time) >= n - 5) || null;
   }
+  let todayFirst = true;
   function renderToday() {
+    if (todayFirst) { todayFirst = false; setTimeout(clearFab, 400); }
     const d = today(), now = new Date();
     const list = tasksOn(d), open = list.filter((t) => !isDone(t, d));
     const pd = partOfDay();
@@ -2702,12 +2704,20 @@
     $('#q-chev').classList.remove('open');
     $('#q-chev').setAttribute('aria-expanded', 'false');
     $('#toast').classList.remove('on');
-    $('#quick').classList.add('on');
+    $('#quick').classList.add('on'); document.documentElement.classList.add('qon');
     $('#q-wheelslot').classList.add('hide');
     if (wheel) { quick.timeOn = true; qWheel(true); } else { qText(); setTimeout(() => $('#q-what').focus(), 60); }
     quickLinks();
   }
-  function closeQuick() { $('#quick').classList.remove('on'); $('#q-what').blur(); quick = null; quickLinks(); }
+  function closeQuick() { $('#quick').classList.remove('on'); document.documentElement.classList.remove('qon'); $('#q-what').blur(); quick = null; quickLinks(); setTimeout(clearFab, 60); }
+  /** The microphone floats over the page: if it would cover "+ Add a reminder", the page slides up just enough to free it. */
+  function clearFab() {
+    if (cur !== 'today') return;
+    const sc = $('#s-today .scroll'), a = $('#s-today .addbtn'), f = $('#t-talk');
+    if (!sc || !a || !f || !f.offsetParent) return;
+    const ar = a.getBoundingClientRect(), fr = f.getBoundingClientRect(), need = ar.bottom - (fr.top - 14);
+    if (need > 0 && ar.top < fr.bottom) sc.scrollBy({ top: need, behavior: 'smooth' });
+  }
   function saveQuick() {
     if (!quick) return;
     const title = $('#q-what').value.trim();
@@ -3025,7 +3035,22 @@
   document.addEventListener('click', (e) => { if (goalMenu && !e.target.closest('.gpop,.gdots')) { goalMenu = null; if (cur === 'plan') setTimeout(() => { if (cur === 'plan') renderPlan(); }, 0); } });
   $('#spansheet').addEventListener('click', (e) => { if (e.target === $('#spansheet')) closeSpan(); });
   $('#vsheet').addEventListener('keydown', (e) => { if (e.key !== 'Enter') return; if (e.target.id === 'ms-in') { e.preventDefault(); e.target.blur(); } if (e.target.id === 'wk-in') { e.preventDefault(); saveWeekGoal(wkForm); } });
-  $('#vsheet').addEventListener('click', (e) => { if (e.target.id === 'vsheet') closeVision(); });
+  // A tap closes a pop-up only if it also began outside the card: when the keyboard closes mid-tap the card shifts,
+  // and a tap that began on Save must not count as a tap outside.
+  let downEl = null;
+  document.addEventListener('pointerdown', (e) => { downEl = e.target; }, true);
+  const downOn = (id) => !downEl || downEl.id === id;
+  // Save buttons keep the text box focused, so the keyboard doesn't close and move things under the finger
+  // Any button in a pop-up keeps the text box focused during the tap, so the keyboard can't close and shift things under the finger;
+  // after a choice (a week, a day) the keyboard closes, once the tap has landed
+  document.addEventListener('mousedown', (e) => {
+    const a = document.activeElement;
+    if (!a || !/^(INPUT|TEXTAREA)$/.test(a.tagName) || e.target.closest('input, select, textarea')) return;
+    const b = e.target.closest('button, [role="button"]');
+    if (b && b.closest('#quick, #wksheet, #spansheet, #vsheet, #goalsheet, #sheet, #askweek, #goalpick, #s-list, #c-goals')) e.preventDefault();
+  }, true);
+  const settleKeyboard = () => setTimeout(() => { const a = document.activeElement; if (a && /^(INPUT|TEXTAREA)$/.test(a.tagName)) a.blur(); }, 0);
+  $('#vsheet').addEventListener('click', (e) => { if (e.target.id === 'vsheet' && downOn('vsheet')) closeVision(); });
   $('#sp-in').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); spanYes(); } });
 
   // ---------- tap a reminder: its checklist opens ----------
@@ -4251,6 +4276,7 @@ ${planForAI()}`;
     if (ds.gconnect) { const f = pickFor && findGoal(pickFor.gid), up = ds.gconnect; if (f) { editGoals((G) => { const g = G[f.key].find((x) => x.id === f.g.id); g.up = g.up.includes(up) ? g.up.filter((x) => x !== up) : g.up.concat(up); }); renderGoalPick(); } return; }
     if (ds.mall) { if (monthOpen.weeks.has(ds.mall)) monthOpen.weeks.delete(ds.mall); else monthOpen.weeks.add(ds.mall); renderPlan(); return; }
     if (ds.starit) { const t = findTask(ds.starit); if (t) starTask(t, ds.day || plan.at); return; }
+    if ((ds.wkweek || ds.wkday) && wkS) settleKeyboard();
     if (ds.wkweek && wkS) { if (wkS.weeks.has(ds.wkweek)) wkS.weeks.delete(ds.wkweek); else { if (!wkS.weeks.size) wkS.dows = new Set([0, 1, 2, 3, 4, 5, 6]); wkS.weeks.add(ds.wkweek); } renderWeekSheet(); return; }
     if (ds.wkday && wkS) { const i = Number(ds.wkday); if (wkS.dows.has(i)) wkS.dows.delete(i); else wkS.dows.add(i); renderWeekSheet(); return; }
     if (ds.gwk) { goalMenu = null; renderPlan(); openWeekSheet(ds.gwk); return; }
@@ -4443,16 +4469,16 @@ ${planForAI()}`;
       default: break;
     }
   });
-  $('#sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') closeEditor(); });
-  $('#movesheet').addEventListener('click', (e) => { if (e.target.id === 'movesheet') closeMove(); });
-  $('#quick').addEventListener('click', (e) => { if (e.target.id === 'quick') closeQuick(); });
+  $('#sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet' && downOn('sheet')) closeEditor(); });
+  $('#movesheet').addEventListener('click', (e) => { if (e.target.id === 'movesheet' && downOn('movesheet')) closeMove(); });
+  $('#quick').addEventListener('click', (e) => { if (e.target.id === 'quick' && downOn('quick')) closeQuick(); });
   // a tap outside a pop-up closes it
-  $('#wksheet').addEventListener('click', (e) => { if (e.target.id === 'wksheet') closeWeekSheet(); });
-  $('#askweek').addEventListener('click', (e) => { if (e.target.id === 'askweek') $('#aw-no').click(); });
-  $('#rowmenu').addEventListener('click', (e) => { if (e.target.id === 'rowmenu') closeRowMenu(); });
-  $('#vbmenu').addEventListener('click', (e) => { if (e.target.id === 'vbmenu') closeVbMenu(); });
-  $('#goalsheet').addEventListener('click', (e) => { if (e.target.id === 'goalsheet') closeGoal(); });
-  $('#goalpick').addEventListener('click', (e) => { if (e.target.id === 'goalpick') closeGoalPick(); });
+  $('#wksheet').addEventListener('click', (e) => { if (e.target.id === 'wksheet' && downOn('wksheet')) closeWeekSheet(); });
+  $('#askweek').addEventListener('click', (e) => { if (e.target.id === 'askweek' && downOn('askweek')) $('#aw-no').click(); });
+  $('#rowmenu').addEventListener('click', (e) => { if (e.target.id === 'rowmenu' && downOn('rowmenu')) closeRowMenu(); });
+  $('#vbmenu').addEventListener('click', (e) => { if (e.target.id === 'vbmenu' && downOn('vbmenu')) closeVbMenu(); });
+  $('#goalsheet').addEventListener('click', (e) => { if (e.target.id === 'goalsheet' && downOn('goalsheet')) closeGoal(); });
+  $('#goalpick').addEventListener('click', (e) => { if (e.target.id === 'goalpick' && downOn('goalpick')) closeGoalPick(); });
   $('#g-title').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); closeGoal(); } });
   $('#q-what').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); saveQuick(); } });
   $('#set-q').addEventListener('input', filterSettings);

@@ -1398,3 +1398,10 @@ html.dark .grid .day.gday{background:rgba(92,194,122,.12)}
 .calgoals.fmode .gset{opacity:.07}
 .calgoals{padding:0 0 22px}
 .cmh{font-style:normal;font-weight:500;color:var(--mute);font-size:.8em}
+html.qon .fabwrap{opacity:0;pointer-events:none}
+/* computer: Today sits in one centred column; the header and the plan share its width */
+@media (min-width:900px){
+  html.web #s-today .top,html.web #s-today .plan{width:100%;max-width:880px;margin-left:auto;margin-right:auto;box-sizing:border-box}
+  html.web #s-today .plan{padding:26px 4px 60px}
+  html.web #s-today .briefcard{max-width:440px}
+}
