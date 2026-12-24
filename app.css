@@ -1417,3 +1417,19 @@ html.qon .fabwrap{opacity:0;pointer-events:none}
 .syncline{display:flex;align-items:center;gap:8px;width:100%;margin:2px 0 10px;padding:9px 14px;border-radius:12px;background:var(--card);font-size:14px;color:var(--mute);text-align:left}
 .syncline i{width:8px;height:8px;border-radius:50%;background:#d08a1f;flex:none}.syncline.bad i{background:#b4321f}
 .syncline span{flex:1}.syncline b{color:var(--blue);font-weight:800}
+
+/* All: one quiet list of every vision, milestone and weekly goal */
+.allg{margin-left:auto;padding:4px 10px;font-size:13px;font-weight:700;color:var(--faint);border-radius:8px}
+.allg:hover{color:var(--blue)}
+#allsheet{position:fixed;inset:0;z-index:25;display:none;align-items:flex-end;justify-content:center;padding:10px;background:rgba(22,24,29,.18)}
+#allsheet.on{display:flex}
+#allsheet .rmcard{width:100%;max-width:560px;max-height:82vh;overflow-y:auto;background:var(--card);border-radius:22px;padding:18px 18px 22px;animation:calIn .25s cubic-bezier(.2,.8,.2,1)}
+#ag-title{display:block;font-size:15px;color:var(--mute);margin-bottom:6px}
+.agy{margin:14px 2px 6px;font-size:13px;font-weight:800;color:var(--faint)}
+.agv{padding:6px 0 8px;border-bottom:1px solid var(--divider)}.agv:last-child{border-bottom:0}
+.agr{display:flex;align-items:center;gap:8px;width:100%;padding:7px 2px;text-align:left;font-size:15px;color:var(--ink)}
+.agr span{flex:1;min-width:0}.agr small{font-size:12px;color:var(--mute);white-space:nowrap}
+.agr.vis{font-weight:800;font-size:16px}.agr.ms{padding-left:14px}.agr.wk{padding-left:36px;font-size:14px}
+.agr.done span{color:var(--faint);text-decoration:line-through}
+.agn{margin:4px 14px;font-size:13px;color:var(--faint)}.agl{margin:4px 2px;font-size:13px;font-weight:700;color:var(--mute)}
+@media (min-width:900px){ html.web #allsheet{align-items:center} }

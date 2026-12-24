@@ -532,6 +532,7 @@
   function back() {
     if (lockUi) return lockBack();
     if ($('#goalpick').classList.contains('on')) { closeGoalPick(); return true; }
+    if ($('#allsheet').classList.contains('on') && !$('#goalsheet').classList.contains('on')) { closeAllGoals(); return true; }
     if ($('#spansheet').classList.contains('on')) { closeSpan(); return true; }
     if ($('#goalsheet').classList.contains('on')) { const p = goalTrail.pop(); if (p && findGoal(p)) openGoal(p, true); else closeGoal(); return true; }
     if ($('#sheet').classList.contains('on')) { closeEditor(); return true; }
@@ -799,7 +800,7 @@
     const tied = new Set();
     Object.entries(goalsMap()).filter(([k]) => /^[ms]/.test(k) && monthsOf(k).includes(mk)).forEach(([, l]) => l.forEach((g) => { if (!g.vb) (g.up || []).forEach((id) => tied.add(id)); }));
     const vis = visList('y:' + y);
-    box.innerHTML = `<div class="planhead"><h2>Milestones <i class="cmh">(${esc(MON[viewMonth.getMonth()])} · monthly)</i></h2></div>`
+    box.innerHTML = `<div class="planhead"><h2>Milestones <i class="cmh">(${esc(MON[viewMonth.getMonth()])} · monthly)</i></h2><button type="button" class="allg" data-allgoals="1" aria-label="All visions, milestones and weekly goals">All</button></div>`
       + (vis.length ? `<p class="cvl">${vis.map((v, i) => { const t = (i + 1) + '. ' + esc(v.g.t); return tied.has(v.g.id) ? `<b>${t}</b>` : t; }).join('<i aria-hidden="true"> · </i>')}</p>` : '')
       + `<div id="p-goal">${goalsHtml(null)}</div>`;
     box.classList.toggle('fmode', !!focusIds);
@@ -2229,7 +2230,31 @@
     goalOpen = null; goalTrail.length = 0;
     $('#goalsheet').classList.remove('on');
     renderAll();
+    if ($('#allsheet').classList.contains('on')) renderAllGoals();
   }
+  // ---------- everything at once: each vision, its milestones and their weekly goals; tap any to edit ----------
+  function renderAllGoals() {
+    const y = String(viewMonth.getFullYear()), ys = [y, String(Number(y) + 1)];
+    const G = goalsMap(), wl = (x) => goalKeyLabel(x.key);
+    const wkRows = (m) => smallerGoals(m.key, m.g.id).filter((w) => w.key[0] === 'w').sort((a, b) => a.key.localeCompare(b.key))
+      .map((w) => `<button type="button" class="agr wk${goalIsDone(w.key, w.g) ? ' done' : ''}" data-goal="${esc(w.g.id)}">${layerNum(w)}<span>${esc(w.g.t)}</span><small>${esc(wl(w))}</small></button>`).join('');
+    const msRows = (list) => list.map((m) => `<button type="button" class="agr ms${goalIsDone(m.key, m.g) ? ' done' : ''}" data-goal="${esc(m.g.id)}">${msNum(m)}<span>${esc(m.g.t)}</span><small>${esc(wl(m))}</small></button>${wkRows(m)}`).join('');
+    let h = '';
+    ys.forEach((yr) => {
+      const vis = visList('y:' + yr);
+      const loose = Object.entries(G).filter(([k]) => /^[ms]/.test(k) && k.slice(2, 6) === yr).flatMap(([k, l]) => l.filter((g) => !g.vb && !(g.up || []).length).map((g) => ({ key: k, g })));
+      if (!vis.length && !loose.length) return;
+      h += `<h3 class="agy">${yr}</h3>`;
+      vis.forEach((v) => {
+        const ms = smallerGoals(v.key, v.g.id).filter(isMilestone).sort((a, b) => (msNo(a) || 99) - (msNo(b) || 99));
+        h += `<div class="agv"><button type="button" class="agr vis" data-goal="${esc(v.g.id)}">${layerNum(v)}<span>${esc(v.g.t)}</span><small>yearly</small></button>${msRows(ms) || '<p class="agn">No milestone yet</p>'}</div>`;
+      });
+      if (loose.length) h += `<div class="agv"><p class="agl">Milestones without a vision</p>${msRows(loose)}</div>`;
+    });
+    $('#ag-list').innerHTML = h || '<p class="agn">No visions or milestones yet.</p>';
+  }
+  function openAllGoals() { renderAllGoals(); $('#allsheet').classList.add('on'); }
+  function closeAllGoals() { $('#allsheet').classList.remove('on'); }
   let goalMore = false;
   /** Ticking a weekly goal ticks its reminders for that week; unticking clears them. */
   function tickWeekGoal(id) {
@@ -4195,6 +4220,7 @@ ${planForAI()}`;
     const lk = e.target.closest('a.lnk, a.lcard');
     if (lk) { e.preventDefault(); e.stopPropagation(); openLink(lk.getAttribute('href')); return; }
     if (e.target.closest('[data-syncfix]')) { show('settings'); setTimeout(() => { const b = $('#syncbox'); if (b) { b.scrollIntoView({ block: 'center', behavior: 'smooth' }); const f = $('#sy-email'); if (f) f.focus(); } }, 250); return; }
+    if (e.target.closest('[data-allgoals]')) { openAllGoals(); return; }
     const sto = e.target.closest('[data-staropts]');
     if (sto) { e.stopPropagation(); const t = findTask(sto.dataset.staropts); if (t) starOptions(t, sto.dataset.day || today()); return; }
     const mso = e.target.closest('[data-msopen]');
@@ -4492,6 +4518,7 @@ ${planForAI()}`;
   $('#movesheet').addEventListener('click', (e) => { if (e.target.id === 'movesheet' && downOn('movesheet')) closeMove(); });
   $('#quick').addEventListener('click', (e) => { if (e.target.id === 'quick' && downOn('quick')) closeQuick(); });
   // a tap outside a pop-up closes it
+  $('#allsheet').addEventListener('click', (e) => { if (e.target.id === 'allsheet' && downOn('allsheet')) closeAllGoals(); });
   $('#wksheet').addEventListener('click', (e) => { if (e.target.id === 'wksheet' && downOn('wksheet')) closeWeekSheet(); });
   $('#askweek').addEventListener('click', (e) => { if (e.target.id === 'askweek' && downOn('askweek')) $('#aw-no').click(); });
   $('#rowmenu').addEventListener('click', (e) => { if (e.target.id === 'rowmenu' && downOn('rowmenu')) closeRowMenu(); });
