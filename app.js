@@ -674,8 +674,16 @@
     return open.find((t) => t.time && minsOf(t.time) >= n - 5) || null;
   }
   let todayFirst = true;
+  /** One quiet line on Today when this device isn't sharing its plan, so phone and computer never differ without saying so. */
+  function syncLine() {
+    const el = $('#t-sync'); if (!el) return;
+    const i = syncInfo();
+    const off = i.available && !i.signedIn, bad = i.available && i.signedIn && i.status === 'error';
+    el.innerHTML = off || bad ? `<button type="button" class="syncline${bad ? ' bad' : ''}" data-syncfix="1"><i aria-hidden="true"></i><span>${bad ? 'Not syncing' : 'Not synced with your ' + (WEB ? 'phone' : 'computer')}</span><b>${bad ? 'Check' : 'Sign in'}</b></button>` : '';
+  }
   function renderToday() {
     if (todayFirst) { todayFirst = false; setTimeout(clearFab, 400); }
+    syncLine();
     const d = today(), now = new Date();
     const list = tasksOn(d), open = list.filter((t) => !isDone(t, d));
     const pd = partOfDay();
@@ -2540,6 +2548,7 @@
     </div>`;
   }
   function syncRefresh() {
+    syncLine();
     if (cur === 'settings' && $('#syncbox')) {
       const focused = document.activeElement && /^sy-/.test(document.activeElement.id);
       if (!focused || syncInfo().signedIn) $('#syncbox').innerHTML = syncBox();
@@ -4185,6 +4194,7 @@ ${planForAI()}`;
   document.addEventListener('click', (e) => {
     const lk = e.target.closest('a.lnk, a.lcard');
     if (lk) { e.preventDefault(); e.stopPropagation(); openLink(lk.getAttribute('href')); return; }
+    if (e.target.closest('[data-syncfix]')) { show('settings'); setTimeout(() => { const b = $('#syncbox'); if (b) { b.scrollIntoView({ block: 'center', behavior: 'smooth' }); const f = $('#sy-email'); if (f) f.focus(); } }, 250); return; }
     const sto = e.target.closest('[data-staropts]');
     if (sto) { e.stopPropagation(); const t = findTask(sto.dataset.staropts); if (t) starOptions(t, sto.dataset.day || today()); return; }
     const mso = e.target.closest('[data-msopen]');
