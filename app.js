@@ -1933,7 +1933,7 @@
     const months_ = [...new Set(weeks.map((w) => (w < pa ? pa : w).slice(0, 7)))];
     $('#wk-wl').textContent = (weeks.length > 1 ? 'Which weeks' : 'Which week') + (months_.length === 1 ? ' of ' + MON[Number(months_[0].slice(5)) - 1] + '?' : '?');
     // one tap makes the milestone itself the weekly goal
-    const same = $('#wk-same'); if (same) { same.textContent = `Use the same: “${ms.g.t}”`; same.dataset.t = ms.g.t; }
+    $('#wk-what').placeholder = ms.g.t; // left empty, the week takes the month's name
     const ORD = ['1st', '2nd', '3rd', '4th', '5th', '6th'];
     const wname = (s) => {
       const k = wfrom(s), m = k.slice(0, 7), i = Math.round((parse(s) - parse(weekStart(m + '-01'))) / 864e5 / 7);
@@ -1942,9 +1942,17 @@
     const wdays = (s) => { const a = parse(wfrom(s)), b = parse(wto(s)); return a.getDate() === b.getDate() ? String(a.getDate()) : a.getDate() + '–' + b.getDate(); };
     // the weeks sit side by side, four to a row, so a month shows at once; a milestone over several months shows each month's weeks under its name
     const chip = (s) => { const on = wkS.weeks.has(s); return `<button type="button" class="${on ? 'on' : ''}" data-wkweek="${s}" aria-pressed="${on}" aria-label="${wname(s)} week, ${wdays(s)}"><b>${wname(s)}</b><small>${wdays(s)}</small></button>`; };
-    const groups = [];
-    weeks.forEach((s) => { const m = wfrom(s).slice(0, 7), g = groups[groups.length - 1]; if (g && g.m === m) g.w.push(s); else groups.push({ m, w: [s] }); });
-    $('#wk-weeks').innerHTML = groups.map((g) => (many ? `<small class="wkm">${MON[Number(g.m.slice(5)) - 1]}</small>` : '') + `<div class="wkg" style="grid-template-columns:repeat(${Math.max(4, g.w.length)},1fr)">${g.w.map(chip).join('')}</div>`).join('');
+    // each month as a small calendar; a row of days is a week, tap it to pick it
+    const can = new Set(weeks), mons = [...new Set(weeks.flatMap((w) => [wfrom(w).slice(0, 7), wto(w).slice(0, 7)]))].filter((m) => m >= pa.slice(0, 7) && m <= pb.slice(0, 7)).sort();
+    $('#wk-weeks').innerHTML = mons.map((m) => {
+      const end = monthEnd(m); let rows = '';
+      for (let w = weekStart(m + '-01'); w <= end; w = addDays(w, 7)) {
+        const ok = can.has(w), on = wkS.weeks.has(w);
+        const cells = [0, 1, 2, 3, 4, 5, 6].map((d) => { const k = addDays(w, d); return `<span class="${k.slice(0, 7) !== m ? 'o' : k < td ? 'p' : ''}">${Number(k.slice(8))}</span>`; }).join('');
+        rows += ok ? `<button type="button" class="wkr${on ? ' on' : ''}" data-wkweek="${w}" aria-pressed="${on}" aria-label="Week of ${esc(shortDate(w))}">${cells}</button>` : `<div class="wkr off">${cells}</div>`;
+      }
+      return `<div class="wkcal"><small class="wkm">${MON[Number(m.slice(5)) - 1]}</small><div class="wkdw">${'SMTWTFS'.split('').map((c) => `<span>${c}</span>`).join('')}</div>${rows}</div>`;
+    }).join('');
     // the days come once a week is picked; with one week they carry its dates, with several just the weekday
     const picked = [...wkS.weeks], one = picked.length === 1 ? picked[0] : null;
     $('#wk-dl').hidden = $('#wk-days').hidden = !picked.length;

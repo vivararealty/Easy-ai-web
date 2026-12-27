@@ -1571,3 +1571,15 @@ html.dark .gbtn{background:#131314;color:#e3e3e3;border-color:#8e918f}
 .kchart .kv .kvh .kchev{flex:none;margin:0 6px 0 auto;color:var(--mute)}
 .kchart .kv.open .kvh .kchev{transform:rotate(-135deg) translateY(-1px)}
 .kchart .kv:not(.open){padding-bottom:14px}
+
+#wk-weeks .wkcal{margin-bottom:10px}
+#wk-weeks .wkm{display:block;font-size:13px;font-weight:700;color:var(--mute);margin:4px 0 4px}
+#wk-weeks .wkdw,#wk-weeks .wkr{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;width:100%}
+#wk-weeks .wkdw span{text-align:center;font-size:11px;font-weight:700;color:var(--faint)}
+#wk-weeks .wkr{margin:3px 0;padding:0;border:2px solid transparent;border-radius:12px;background:var(--soft,#f1f3f7);font:inherit;min-height:0;height:auto}
+#wk-weeks .wkr span{display:grid;place-items:center;height:34px;font-size:14px;font-weight:600;color:var(--ink)}
+#wk-weeks .wkr span.o{color:var(--faint);opacity:.5}#wk-weeks .wkr span.p{color:var(--faint)}
+#wk-weeks .wkr.off{background:none;opacity:.35}
+#wk-weeks .wkr.on{background:#eaf4ec;border-color:#2e7d43}#wk-weeks .wkr.on span{color:#1d5e2e;font-weight:800}#wk-weeks .wkr.on span.o{opacity:.6}
+#c-goals .gset,#p-goal .gset,.kchart .kbadd,.kchart .kvadd:not(.kwn){color:var(--mute)}
+#c-goals .gset{border-color:#c9c6d6}html:not(.dark).tinted #c-goals .gset{border-color:#b9c6d8}html.dark #c-goals .gset{border-color:#3a3d48}
