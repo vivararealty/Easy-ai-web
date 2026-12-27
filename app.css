@@ -1720,3 +1720,12 @@ html,body,#s-plan{overscroll-behavior-x:none}
 #mosheet #mo-visl{display:flex;align-items:baseline;gap:8px}
 #mosheet #mo-visl .mochg{font-size:12px!important;padding:0!important}
 #mosheet .movtxt{margin:0 2px;font-size:15px;font-weight:700;color:var(--ink)}
+
+/* the calendar opens on the day's list; the month is one pull away */
+#s-calendar.folded #c-grid,#s-calendar.folded .arrows,#s-calendar.folded .dows{display:none}
+#s-calendar.folded .calhead h1 .monthbtn{font-size:22px}
+#s-calendar .cfold{margin-left:auto;margin-right:8px}
+#s-calendar.folded #c-daydate{display:none}
+#c-fold[hidden]{display:none!important}
+#s-calendar .calhead h1 .monthbtn{white-space:nowrap}
+#s-calendar .cfold{width:40px;height:40px;min-width:0;margin-right:6px}

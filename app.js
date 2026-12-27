@@ -515,6 +515,7 @@
       $('#nav').classList.toggle('hide', !['today', 'calendar', 'settings', 'plan'].includes(name === 'list' ? base : name));
     }
     const navOn = { history: 'settings', list: 'today', plan: 'vision' }[base] || base;
+    if (name === 'calendar' && prev !== 'calendar') calOpen = MONTH_OPEN;
     if (name === 'calendar') { try { if (!localStorage.getItem('easyai-dbltip')) { localStorage.setItem('easyai-dbltip', '1'); setTimeout(() => toast('Tip: double-tap the calendar to switch to Vision'), 700); } } catch (e) { } }
     $$('#nav button[data-nav]').forEach((b) => { const want = name === 'calendar' && calVis ? 'vision' : W || name === 'list' || name === 'plan' ? navOn : name; b.classList.toggle('on', b.dataset.nav === want); });
     const bar = (isDark ? BAR_DARK : BAR_LIGHT)[name] || BAR_LIGHT.today;
@@ -751,7 +752,8 @@
   viewMonth.setDate(1);
   let calYear = false;
   // Calendar and Vision are twins: the same month and day, with Vision adding the month's milestones and weekly goals
-  let calVis = false, calEnter = false;
+  const MONTH_OPEN = (() => { try { return localStorage.getItem('easyai-monthopen') === '1'; } catch (e) { return false; } })();
+  let calVis = false, calEnter = false, calOpen = false; // calOpen: the month grid is shown (it starts folded: the day's list is the focus)
   function openMonthVision(mk) {
     const td = today();
     calVis = true; calEnter = true; calYear = false;
@@ -825,6 +827,10 @@
     if (calVis) { const mk = y + '-' + pad(m + 1); plan.view = 'month'; plan.at = selDay.slice(0, 7) === mk ? selDay : mk + '-01'; setFocus(); } else focusIds = null;
     $('#c-month').innerHTML = esc(MON[m]) + ' ' + y + ' ' + '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
     $('#c-month').setAttribute('aria-label', 'Show the whole year');
+    { const fold = !calOpen && !document.documentElement.classList.contains('wide'), sd0 = parse(selDay);
+      $('#s-calendar').classList.toggle('folded', fold);
+      if (fold) { $('#c-month').innerHTML = esc(DOW[sd0.getDay()].slice(0, 3)) + ', ' + sd0.getDate() + ' ' + esc(MON3(sd0.getMonth())) + ' <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>'; $('#c-month').setAttribute('aria-label', 'Show the month'); }
+      const fb = $('#c-fold'); if (fb) fb.hidden = fold; }
     const first = new Date(y, m, 1), start = new Date(first);
     start.setDate(1 - first.getDay());
     const last = new Date(y, m + 1, 0);
@@ -843,7 +849,7 @@
     $('#s-calendar').classList.toggle('cvis', calVis);
     const sd = parse(selDay);
     $('#c-dayname').textContent = (selDay === td ? 'Today' : selDay === addDays(td, 1) ? 'Tomorrow' : DOW[sd.getDay()]) + "'s plan";
-    $('#c-daydate').textContent = sd.getDate() + ' ' + MON[sd.getMonth()];
+    $('#c-daydate').textContent = DOW[sd.getDay()].slice(0, 3) + ', ' + sd.getDate() + ' ' + MON3(sd.getMonth());
     const list = tasksOn(selDay);
     $('#c-list').innerHTML = list.length ? rowsHtml(list, selDay, null) : '<div class="empty">Nothing planned for this day.</div>';
     calGoals();
@@ -1523,7 +1529,7 @@
   }
   window.addEventListener('beforeprint', () => { if (cur === 'plan' && plan.view === 'vision') vbPrintCopy(); });
   // two-finger swipe on a trackpad moves between the views too, like a finger swipe; on the board, pinch (or Ctrl + scroll) zooms
-  let wheelX = 0, wheelAt = 0, wheelLast = 0;
+  let wheelX = 0, wheelAt = 0, wheelLast = 0, wheelLock = false;
   /** A trackpad swipe off the year page: months on the calendar's days, days on a day's plan. */
   function wheelSwipeOther(e, go) {
     const t = e.target.closest ? e.target : document.body;
@@ -1541,13 +1547,14 @@
     if (cur !== 'plan') {
       if (!['today', 'calendar'].includes(cur) || Math.abs(e.deltaX) <= Math.abs(e.deltaY) * 1.2) return;
       e.preventDefault();
-      const now = e.timeStamp || Date.now();
-      if (now - wheelLast > 300) wheelX = 0;
+      const now = e.timeStamp || Date.now(), gap = now - wheelLast;
       wheelLast = now;
-      if (now - wheelAt < 600) return;
+      if (wheelLock) { if (gap < 250) return; wheelLock = false; } // one swipe, one move: wait for the glide to stop
+      if (gap > 300) wheelX = 0;
       wheelX += e.deltaX * (e.deltaMode === 1 ? 16 : 1);
       if (Math.abs(wheelX) < 50) return;
-      const go = wheelX > 0 ? 1 : -1; wheelX = 0; wheelAt = now;
+      const go = wheelX > 0 ? 1 : -1; wheelX = 0; wheelAt = now; wheelLock = true;
+      if (cur === 'calendar' && !calOpen) { calOpen = true; renderCalendar(); return; }
       wheelSwipeOther(e, go);
       return;
     }
@@ -1556,14 +1563,14 @@
     if (onBoard && vbZ > 1.001) return; // zoomed in: scrolling moves the page
     if (Math.abs(e.deltaX) <= Math.abs(e.deltaY) * 1.2) return;
     e.preventDefault();
-    const now = e.timeStamp || Date.now();
-    if (now - wheelLast > 300) wheelX = 0;
+    const now = e.timeStamp || Date.now(), gap = now - wheelLast;
     wheelLast = now;
-    if (now - wheelAt < 600) return;
+    if (wheelLock) { if (gap < 250) return; wheelLock = false; }
+    if (gap > 300) wheelX = 0;
     wheelX += e.deltaX * (e.deltaMode === 1 ? 16 : 1);
     if (Math.abs(wheelX) < 50) return;
     const nv = swipeTo(wheelX > 0 ? 1 : -1);
-    wheelX = 0; wheelAt = now;
+    wheelX = 0; wheelAt = now; wheelLock = true;
     if (nv) { planView(nv); scrollPlanTop(); }
   }, { passive: false });
   const sideGo = (go) => { const nv = swipeTo(go); if (nv) { planView(nv); scrollPlanTop(); } };
@@ -2708,6 +2715,8 @@
         <div class="sr"><div><div class="n">Double-tap the calendar</div><div class="d">Switches to Vision and back</div></div></div>
         <div class="sr"><div><div class="n">Tap the month title</div><div class="d">Shows the whole year and its visions</div></div></div>
         <div class="sr"><div><div class="n">Swipe left on the year</div><div class="d">Opens your vision board</div></div></div>
+        <div class="sr"><div><div class="n">Pull down on the calendar</div><div class="d">Shows the whole month (it starts on the day's list)</div></div></div>
+        <div class="sr"><div><div class="n">Swipe left or right</div><div class="d">Opens the month, then moves between months and days</div></div></div>
       </div></section>
       ${lockSection()}
       ${installSection()}
@@ -2990,6 +2999,18 @@
     commit(editingOne ? 'Updated' : '', editingOne);
   }
   // ---------- swipe left/right: anywhere in the reminders area changes day, on the month grid changes month ----------
+  let pullY = null;
+  document.addEventListener('pointerdown', (e) => { pullY = cur === 'calendar' && !calOpen && e.target.closest('#s-calendar') && !e.target.closest('input,textarea,select') && ($('#s-calendar .scroll').scrollTop || 0) <= 0 ? e.clientY : null; }, true);
+  document.addEventListener('pointermove', (e) => { if (pullY != null && e.clientY - pullY > 70) { pullY = null; calOpen = true; renderCalendar(); } }, true);
+  document.addEventListener('pointerup', () => { pullY = null; }, true);
+  let pullW = 0, pullWAt = 0;
+  window.addEventListener('wheel', (e) => {
+    if (cur !== 'calendar' || calOpen || Math.abs(e.deltaY) <= Math.abs(e.deltaX) || e.deltaY >= 0) return;
+    if (($('#s-calendar .scroll').scrollTop || 0) > 0) return;
+    if (e.timeStamp - pullWAt > 300) pullW = 0;
+    pullWAt = e.timeStamp; pullW += -e.deltaY;
+    if (pullW > 40) { pullW = 0; calOpen = true; renderCalendar(); }
+  }, { passive: true });
   let swipeState = null, suppressClick = false;
   document.addEventListener('pointerdown', (e) => {
     if (e.target.closest('input,select,textarea,.wheel,#quick,#sheet,#movesheet,#rowmenu,#vbmenu,#vb-stage.zoomed,#s-list')) { swipeState = null; return; }
@@ -3018,6 +3039,7 @@
     suppressClick = true;
     setTimeout(() => { suppressClick = false; }, 350);
     let go = Math.abs(st.dx) > 60 ? (st.dx < 0 ? 1 : -1) : 0;
+    if (go && cur === 'calendar' && !calOpen && !st.plan) { st.list.style.transition = 'transform .16s ease, opacity .16s ease'; st.list.style.transform = ''; st.list.style.opacity = ''; calOpen = true; renderCalendar(); return; }
     const nv = st.plan && swipeTo(go);
     if (st.plan && !nv) go = 0;
     st.list.style.transition = 'transform .16s ease, opacity .16s ease';
@@ -4453,6 +4475,7 @@ ${planForAI()}`;
     if (!el) return;
     const ds = el.dataset;
     if (ds.nav) {
+      if (ds.nav === 'calendar' || ds.nav === 'vision') calOpen = MONTH_OPEN;
       if (ds.nav === 'vision') { const mk = viewMonth.getFullYear() + '-' + pad(viewMonth.getMonth() + 1); if (cur !== 'calendar' && ['today', 'settings', 'plan', 'history'].includes(cur)) stack.push(cur); calVis = true; calEnter = true; calYear = false; goalFilter = goalEdit = null; show('calendar', false); void mk; renderCalendar(); return; }
       if (ds.nav === 'calendar') { calYear = false; calVis = false; goalFilter = goalEdit = null; }
       if (ds.nav === 'today') { stack.length = 0; closeVision(); if ($('#goalsheet').classList.contains('on')) closeGoal(); goalFilter = goalEdit = null; msForm = false; wkForm = null; } // home
@@ -4615,7 +4638,8 @@ ${planForAI()}`;
       case 't-fix': SET_OPEN.add('Ringing setup'); stack.length = 0; show('settings', false); setTimeout(() => { const p = $('#perm-sec'); if (p) p.scrollIntoView(); }, 50); break;
       case 'c-prev': viewMonth = calYear ? new Date(viewMonth.getFullYear() - 1, viewMonth.getMonth(), 1) : new Date(viewMonth.getFullYear(), viewMonth.getMonth() - 1, 1); renderCalendar(); break;
       case 'c-next': viewMonth = calYear ? new Date(viewMonth.getFullYear() + 1, viewMonth.getMonth(), 1) : new Date(viewMonth.getFullYear(), viewMonth.getMonth() + 1, 1); renderCalendar(); break;
-      case 'c-month': if (calVis) { const y = String(viewMonth.getFullYear()); plan.view = 'year'; plan.at = y === today().slice(0, 4) ? today() : y + '-01-01'; goalFilter = goalEdit = null; planTrail.length = 0; show("plan"); renderPlan(); scrollPlanTop(); break; } calYear = !calYear; renderCalendar(); break;
+      case 'c-fold': calOpen = false; renderCalendar(); { const sc = $('#s-calendar .scroll'); if (sc) sc.scrollTop = 0; } break;
+      case 'c-month': if (!calOpen && !calYear) { calOpen = true; renderCalendar(); break; } if (calVis) { const y = String(viewMonth.getFullYear()); plan.view = 'year'; plan.at = y === today().slice(0, 4) ? today() : y + '-01-01'; goalFilter = goalEdit = null; planTrail.length = 0; show("plan"); renderPlan(); scrollPlanTop(); break; } calYear = !calYear; renderCalendar(); break;
       case 'k-close': leaveTalk(); break;
       case 'k-mic': if (listenHandler) { micTap(sendTalk, talkStatus); } else talkListen(); break;
       case 'k-type': typing = !typing; $('#k-typerow').classList.toggle('hide', !typing); if (typing) $('#k-input').focus(); break;
@@ -4965,7 +4989,8 @@ ${planForAI()}`;
     const sw = (id, on, label) => `<button class="tog${on ? ' on' : ''}" role="switch" aria-checked="${!!on}" aria-label="${label}" data-lockset="${id}"></button>`;
     const opts = [[0, 'Straight away'], [1, '1 minute'], [5, '5 minutes'], [15, '15 minutes']].map(([v, l]) => `<option value="${v}"${Number(i.after) === v ? ' selected' : ''}>${l}</option>`).join('');
     return `<section class="sec"><h2>App lock</h2><div class="box">
-      ${row('App lock', i.on ? '' : WEB ? 'Ask for a PIN to open Easy AI' : 'Ask for your fingerprint or PIN to open Easy AI', sw('on', i.on, 'App lock'))}
+      ${row('App lock', i.on ? '' : WEB ? 'Ask for Touch ID or a PIN to open Easy AI' : 'Ask for your fingerprint or PIN to open Easy AI', sw('on', i.on, 'App lock'))}
+      ${i.on && WEB ? row('Touch ID', i.bioReady ? 'Use the fingerprint on this computer' : 'This computer has no fingerprint reader', sw('bio', i.bio && i.bioReady, 'Touch ID')) : ''}
       ${i.on && !WEB ? row('Fingerprint', i.bioReady ? '' : "Add a fingerprint in your phone's settings first", sw('bio', i.bio && i.bioReady, 'Fingerprint')) : ''}
       ${i.on ? `<div class="sr"><span class="n">Lock after leaving for</span><select class="pick" id="st-lockafter" aria-label="Lock after leaving for">${opts}</select></div>
       <button class="sr link" data-lockset="pin"><span class="n">Change PIN</span></button>` : ''}
@@ -4974,7 +4999,7 @@ ${planForAI()}`;
   function lockSetting(what) {
     const i = lockInfo();
     if (what === 'bio') {
-      if (!i.bioReady) { toast("Add a fingerprint in your phone's settings first"); return; }
+      if (!i.bioReady) { toast(WEB ? 'This computer has no fingerprint reader' : "Add a fingerprint in your phone's settings first"); return; }
       N.lockOptions(!i.bio, i.after); renderSettings(); return;
     }
     if (what === 'pin') { lockOpen('verify', () => lockOpen('new', () => { renderSettings(); toast('PIN changed'); })); return; }

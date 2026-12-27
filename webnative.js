@@ -7,6 +7,16 @@
   const ls = (() => { try { return window.localStorage; } catch (e) { return null; } })();
   const get = (k, d) => { try { const v = ls && ls.getItem(k); return v == null ? d : v; } catch (e) { return d; } };
   const set = (k, v) => { try { if (ls) ls.setItem(k, v); } catch (e) { } };
+  // Touch ID or the computer's fingerprint reader, through the browser's own passkey prompt
+  let bioOk = false;
+  try { if (window.PublicKeyCredential && PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable) PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().then((v) => { bioOk = !!v; }).catch(() => { }); } catch (e) { }
+  const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  const bioMake = () => navigator.credentials.create({ publicKey: {
+    challenge: crypto.getRandomValues(new Uint8Array(32)), rp: { name: 'Easy AI' },
+    user: { id: crypto.getRandomValues(new Uint8Array(16)), name: 'Easy AI lock', displayName: 'Easy AI lock' },
+    pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
+    authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'discouraged' }, timeout: 60000
+  } }).then((c) => { const r = new Uint8Array(c.rawId); let t = ''; r.forEach((b) => { t += String.fromCharCode(b); }); return btoa(t); });
   const call = (fn, ...a) => { try { const E = window.EasyAI; if (E && E[fn]) E[fn](...a); } catch (e) { } };
   const pad = (n) => String(n).padStart(2, '0');
   const ymd = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
@@ -236,14 +246,19 @@
     setScreen: () => { },
     launchMode: () => '',
     isLocked: () => false,
-    lockInfo: () => { const o = lockGet(); return JSON.stringify({ on: !!o.hash, bio: false, after: o.after == null ? 1 : o.after, bioReady: false, phoneLock: false }); },
+    lockInfo: () => { const o = lockGet(); return JSON.stringify({ on: !!o.hash, bio: !!(o.bio && o.cred), after: o.after == null ? 1 : o.after, bioReady: bioOk, phoneLock: false }); },
     lockSetPin: async (pin) => {
       const salt = b64(crypto.getRandomValues(new Uint8Array(16)));
-      lockPut({ salt, hash: await lockHash(pin, salt), after: lockGet().after });
+      const p = lockGet(); lockPut({ salt, hash: await lockHash(pin, salt), after: p.after, bio: p.bio, cred: p.cred });
       return true;
     },
     lockOff: () => lockPut({}),
-    lockOptions: (bio, after) => lockPut(Object.assign(lockGet(), { after })),
+    lockOptions: (bio, after) => {
+      const o = lockGet();
+      if (!bio || o.cred) { lockPut(Object.assign(o, { after, bio: !!bio && !!o.cred })); return; }
+      // first time: make a Touch ID / fingerprint key on this computer, kept by the computer itself
+      bioMake().then((id) => { lockPut(Object.assign(lockGet(), { after, bio: true, cred: id })); call('onPermissions'); }).catch(() => { call('onPermissions'); });
+    },
     lockCheck: async (pin) => {
       let o = lockGet();
       if (lockWait(o)) return JSON.stringify({ ok: false, wait: lockWait(o) });
@@ -254,7 +269,12 @@
       lockPut(o);
       return JSON.stringify({ ok, wait: lockWait(o) });
     },
-    lockFingerprint: () => call('onLockAuth', 'bio', false),
+    lockFingerprint: () => {
+      const o = lockGet();
+      if (!o.cred || !navigator.credentials) { call('onLockAuth', 'bio', false); return; }
+      navigator.credentials.get({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), allowCredentials: [{ type: 'public-key', id: unb64(o.cred) }], userVerification: 'required', timeout: 60000 } })
+        .then((c) => call('onLockAuth', 'bio', !!c)).catch(() => call('onLockAuth', 'bio', false));
+    },
     lockPhone: () => call('onLockAuth', 'device', false),
     finishTalk: () => { },
     systemDark: () => !!(window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches),
