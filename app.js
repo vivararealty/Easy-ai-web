@@ -2223,7 +2223,7 @@
     let out = own[0] === 'y' ? '<div class="ysech"><p class="ysec">Visions <span>· for the year</span></p><button type="button" class="allg" data-allgoals="1" aria-label="See all visions, months and weeks">See all</button></div>' : '';
     if (own[0] === 'y' && !list.some(({ key, g }) => goalEdit === key + '|' + g.id)) {
       const fg = goalFilter && findGoal(goalFilter), lit = !!fg && list.some(({ g }) => g.id === goalFilter || goalsAbove(fg.g).has(g.id));
-      out += `<div class="kchart kyear${lit ? ' lit' : ''}">${list.map(({ g }) => visBlock({ key: own, g }, own.slice(2), true)).join('')}</div>`;
+      out += `<div class="kchart kyear${lit ? ' lit' : ''}">${list.map(({ g }) => visBlock({ key: own, g }, own.slice(2), false)).join('')}</div>`;
       if (goalEdit === own + '|new') out += `<div class="kchart kyear"><div class="kv knew"><div class="kvrow"><span class="kvs kvno" aria-hidden="true">${list.length + 1}</span><span class="kvt"><span class="kl">My vision ${list.length + 1} for ${own.slice(2)}</span><input id="p-goalin" class="kvin" aria-label="Vision ${list.length + 1}" maxlength="120" placeholder="Name your vision" enterkeyhint="done" autocomplete="off"></span></div><div class="gacts"><button id="p-goalcancel">Cancel</button><button class="gsave" id="p-goalsave">Add vision</button></div></div></div>`;
       else if (goalPeriod(own)[1] >= today()) out += `<button class="gset${list.length ? ' slim' : ''}" id="p-goaladd">${list.length ? '+ Add another vision' : '+ Add a vision'}</button>`;
       return `<div class="glist${lit ? ' lit' : ''}">${out}</div>`;

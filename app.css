@@ -1764,5 +1764,4 @@ html,body,#s-plan{overscroll-behavior-x:none}
 .kchart .kv.won .kvpt{font-size:12px;font-weight:800}
 .kchart .kvaddin{display:block;margin-top:0;padding-top:7px;height:18.7px;line-height:18.7px;box-sizing:content-box;font-size:13px;font-weight:800;color:#25528a}
 .kchart .kvaddin i{font-style:normal;font-weight:600;color:#c0392b}
-/* the chevron says nothing opens here: the year page only lights the months below */
-.kyear .kv .kchev{display:none}
+.kyear .kv.on{box-shadow:none}
