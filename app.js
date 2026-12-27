@@ -1483,7 +1483,7 @@
       $('#vbm-title').textContent = f.g.t;
       html = `<button type="button" data-vbm="photo">Change photo</button><button type="button" data-vbm="open">Open vision</button><button type="button" class="danger" data-vbm="remove">Remove photo</button>`;
     } else {
-      const free = /^f\d$/.test(id), img = free && vbImg[`free:${y}:${id}`];
+      const free = /^f\d+$/.test(id), img = free && vbImg[`free:${y}:${id}`];
       $('#vbm-title').textContent = id === 'motto' ? 'Your words for ' + y : 'Words on your board';
       html = `<textarea id="vbm-text" rows="${/^(s\d|m\d+s|hand)$/.test(id) ? 2 : 4}" maxlength="220" aria-label="Words" placeholder="${esc(vbDefault(id))}"></textarea><button type="button" class="gpdone" data-vbm="save">Save</button>`
         + (free ? `<button type="button" data-vbm="photo">${img ? 'Change photo' : 'Add a photo behind the words'}</button>${img ? '<button type="button" class="danger" data-vbm="remove">Remove photo</button>' : ''}` : '');
@@ -4687,7 +4687,7 @@ ${planForAI()}`;
     if (ds.hf) { hFilter = ds.hf; renderHistory(); return; }
     if (ds.pv) { planView(ds.pv); return; }
     if (ds.goal) { openGoal(ds.goal); return; }
-    if (ds.vbtile) { const f = findGoal(ds.vbtile); if (!f) return; const y = goalPeriod(f.key)[1].slice(0, 4); planStep(); plan.view = 'year'; plan.at = y === today().slice(0, 4) ? today() : y + '-01-01'; goalFilter = f.g.id; goalEdit = null; renderPlan(); scrollPlanTop(); return; }
+    if (ds.vbtile) { if (vbImg[ds.vbtile]) openVbMenu('goal', ds.vbtile); else vbPick(ds.vbtile); return; } // a photo spot opens your photos
     if (ds.ymile) {
       const [gid, mk, mid] = ds.ymile.split('|');
       if (!mid && mk < today().slice(0, 7)) return;
