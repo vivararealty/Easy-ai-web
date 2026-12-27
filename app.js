@@ -1341,11 +1341,20 @@
     f1: 'Make it happen.', f2: 'Be proud of how far you have come.', f3: 'Stay consistent.', f4: 'Progress, not perfection.',
     f5: 'What you do today builds your tomorrow.', f6: 'Trust the process.', f7: 'Start where you are.'
   };
-  const vbWord = (y, k) => { const w = ((S.settings.vision || {})[y] || {})[k]; return typeof w === 'string' && w.trim() ? w : VB_WORDS[k] || ''; };
+  /** Words on the board; spots added for more visions borrow the same calm sayings in turn. */
+  const VB_MORE_Q = ['Little by little, a little becomes a lot.', 'Focus on the step in front of you.', 'Your future is built today.', 'Dream big. Start small. Act now.'];
+  const VB_MORE_S = ['Celebrate every step.', 'One day or day one. You decide.', 'Keep showing up.'];
+  const vbDefault = (k) => {
+    if (VB_WORDS[k] != null) return VB_WORDS[k];
+    let m = /^f(\d+)$/.exec(k); if (m) return VB_WORDS['f' + ((Number(m[1]) - 1) % 7 + 1)];
+    m = /^m(\d+)([as])$/.exec(k); if (m) { const i = Number(m[1]), L = m[2] === 's' ? VB_MORE_S : VB_MORE_Q; return L[i % L.length]; }
+    return '';
+  };
+  const vbWord = (y, k) => { const w = ((S.settings.vision || {})[y] || {})[k]; return typeof w === 'string' && w.trim() ? w : vbDefault(k); };
   function setVbWord(y, k, text) {
     const V = JSON.parse(JSON.stringify(S.settings.vision || {})), t = String(text || '').replace(/\r/g, '').trim().slice(0, 220);
     V[y] = V[y] || {};
-    if (t && t !== VB_WORDS[k]) V[y][k] = t; else delete V[y][k];
+    if (t && t !== vbDefault(k)) V[y][k] = t; else delete V[y][k];
     if (!Object.keys(V[y]).length) delete V[y];
     S.settings.vision = V;
     save();
@@ -1381,7 +1390,25 @@
     { k: 'strip', key: 's2', x: 92, y: 181, w: 102, h: 7.5, r: 0.5 },
     { k: 'hand', key: 'hand', x: 1, y: 175, w: 60, h: 13, r: -2.5 }
   ];
-  /** More than 7 goals: the title across the top, then every goal's photo packed below. */
+  /** More than 7 visions: the same collage carries on below, five more photos and a saying in each part. */
+  const VB_MORE_H = 190;
+  function vbMoreLayout(cnt) {
+    const out = VB_T7.slice(), parts = Math.ceil((cnt - 7) / 5);
+    for (let b = 0; b < parts; b++) {
+      const y0 = 276 + 4 + b * VB_MORE_H, n0 = 8 + b * 5, flip = b % 2 === 1; // every other part is mirrored, so it never looks repeated
+      const X = (x, w) => (flip ? 194 - x - w : x);
+      [
+        { k: 'goal', n: n0, x: 0, y: 0, w: 62, h: 104, r: -0.9, tape: 'tl' },
+        { k: 'goal', n: n0 + 1, x: 64, y: 4, w: 68, h: 64, r: 0.5 },
+        { k: 'card', key: 'm' + b + 'a', st: b % 2 ? 'type' : 'caps', x: 134, y: 0, w: 60, h: 72, r: 1.3 },
+        { k: 'goal', n: n0 + 2, x: 134, y: 76, w: 60, h: 110, r: 0.7, tape: 'tr' },
+        { k: 'goal', n: n0 + 3, x: 64, y: 74, w: 68, h: 112, r: -0.4 },
+        { k: 'goal', n: n0 + 4, x: 0, y: 108, w: 62, h: 78, r: 0 },
+        { k: 'strip', key: 'm' + b + 's', x: 22, y: 66, w: 100, h: 7.5, r: -3 }
+      ].forEach((p) => out.push(Object.assign({}, p, { x: X(p.x, p.w), y: y0 + p.y, r: flip ? -p.r : p.r, tape: p.tape && flip ? (p.tape === 'tl' ? 'tr' : 'tl') : p.tape })));
+    }
+    return out;
+  }
   function vbBigLayout(cnt) {
     const cols = cnt <= 9 ? 3 : 4, rows = Math.ceil(cnt / cols), extra = rows > 1 ? cols * rows - cnt : 0, gap = 2.5;
     const top = 66, cw = (194 - gap * (cols - 1)) / cols, rh = (276 - top - gap * (rows - 1)) / rows;
@@ -1404,7 +1431,7 @@
   /** The A4 page as a collage. screen: pieces are buttons you can tap. */
   function vbSheet(v, screen) {
     const y = v.y, name = (S.settings.name || '').trim(), n = new Date(), cnt = v.tops.length;
-    const layout = cnt <= 4 ? VB_T4 : cnt <= 7 ? VB_T7 : vbBigLayout(cnt);
+    const layout = cnt <= 4 ? VB_T4 : cnt <= 7 ? VB_T7 : vbMoreLayout(cnt), more = cnt > 7 ? Math.ceil((cnt - 7) / 5) * VB_MORE_H : 0;
     const B = (cls, data, label, style, inner) => screen
       ? `<button type="button" class="vbx ${cls}" ${data} aria-label="${esc(label)}" style="${style}">${inner}</button>`
       : `<div class="vbx ${cls}" style="${style}">${inner}</div>`;
@@ -1426,7 +1453,7 @@
       const cls = p.k === 'card' ? `vb-card ${p.st} ${size}` : p.k === 'strip' ? 'vb-strip' : 'vb-hand';
       return B(cls, `data-vbword="${p.key}"`, 'Words: ' + vbWord(y, p.key), pos, `<span class="vbw">${vbText(vbWord(y, p.key))}</span>`);
     }).join('');
-    return `<div class="vbp"><div class="vbc">${pieces}</div><footer class="vbp-foot">Made with Easy AI · ${n.getDate()} ${MON[n.getMonth()]} ${n.getFullYear()}</footer></div>`;
+    return `<div class="vbp"${more ? ` style="height:${297 + more}mm"` : ''}><div class="vbc"${more ? ` style="height:${276 + more}mm"` : ''}>${pieces}</div><footer class="vbp-foot">Made with Easy AI · ${n.getDate()} ${MON[n.getMonth()]} ${n.getFullYear()}</footer></div>`;
   }
   /** Shrinks words until they fit their card. */
   function vbFitText(root) {
@@ -1458,7 +1485,7 @@
     } else {
       const free = /^f\d$/.test(id), img = free && vbImg[`free:${y}:${id}`];
       $('#vbm-title').textContent = id === 'motto' ? 'Your words for ' + y : 'Words on your board';
-      html = `<textarea id="vbm-text" rows="${/^(s\d|hand)$/.test(id) ? 2 : 4}" maxlength="220" aria-label="Words" placeholder="${esc(VB_WORDS[id] || '')}"></textarea><button type="button" class="gpdone" data-vbm="save">Save</button>`
+      html = `<textarea id="vbm-text" rows="${/^(s\d|m\d+s|hand)$/.test(id) ? 2 : 4}" maxlength="220" aria-label="Words" placeholder="${esc(vbDefault(id))}"></textarea><button type="button" class="gpdone" data-vbm="save">Save</button>`
         + (free ? `<button type="button" data-vbm="photo">${img ? 'Change photo' : 'Add a photo behind the words'}</button>${img ? '<button type="button" class="danger" data-vbm="remove">Remove photo</button>' : ''}` : '');
     }
     vbMenuFor = { kind, id, y };
@@ -1493,10 +1520,10 @@
   function vbApply(keep) {
     const st = $('#vb-stage'), sz = $('#vb-size');
     if (!st || !sz) return;
-    const f = vbFit(), s = f * vbZ, cs = getComputedStyle(st);
-    st.style.height = Math.round(A4H * f + parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom)) + 'px';
+    const f = vbFit(), s = f * vbZ, cs = getComputedStyle(st), H = (sz.firstElementChild && sz.firstElementChild.offsetHeight) || A4H; // a longer board just carries on below
+    st.style.height = Math.round(H * f + parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom)) + 'px';
     sz.style.width = A4W * s + 'px';
-    sz.style.height = A4H * s + 'px';
+    sz.style.height = H * s + 'px';
     sz.firstElementChild.style.transform = `scale(${s})`;
     st.classList.toggle('zoomed', vbZ > 1.001);
     const zl = $('#vb-zl');
