@@ -1562,3 +1562,12 @@ html.dark .gbtn{background:#131314;color:#e3e3e3;border-color:#8e918f}
 #welcome .wemail{display:none;flex-direction:column;gap:10px;width:100%}
 #welcome.wem .wemail{display:flex}#welcome.wem #w-emailon{display:none}
 #sy-gmsg:empty{display:none}
+
+#goalsheet .gtrash{flex:none;width:44px;height:44px;display:grid;place-items:center;border-radius:50%;background:none;border:0;color:#c0392b;opacity:.75;margin-right:4px}
+.ysech{display:flex;align-items:center;justify-content:space-between}.ysech .ysec{margin:0}
+
+.kchart .kvno{font-size:18px;font-weight:800;color:#b8860b}
+.kchart .kv .kvh{display:flex;align-items:center;gap:12px}
+.kchart .kv .kvh .kchev{flex:none;margin:0 6px 0 auto;color:var(--mute)}
+.kchart .kv.open .kvh .kchev{transform:rotate(-135deg) translateY(-1px)}
+.kchart .kv:not(.open){padding-bottom:14px}

@@ -802,7 +802,7 @@
     const tied = new Set();
     Object.entries(goalsMap()).filter(([k]) => /^[ms]/.test(k) && monthsOf(k).includes(mk)).forEach(([, l]) => l.forEach((g) => { if (!g.vb) (g.up || []).forEach((id) => tied.add(id)); }));
     const vis = visList('y:' + y).filter((v) => tied.has(v.g.id));
-    box.innerHTML = `<div class="cvh${vis.length ? '' : ' none'}">${vis.length ? `<div class="cvv"><span class="cvs" aria-hidden="true">${ICON_SUN}</span><span class="cvt"><span class="cvk">My vision${vis.length > 1 ? 's' : ''} for ${y}</span><span class="cvn">${vis.map((v) => { const t = esc(v.g.t); return tied.has(v.g.id) ? `<b>${t}</b>` : `<span>${t}</span>`; }).join('<i aria-hidden="true"> · </i>')}</span></span></div>` : '<span></span>'}<button type="button" class="allg" data-allgoals="1" aria-label="All visions">All</button></div>`
+    box.innerHTML = `<div class="cvh${vis.length ? '' : ' none'}">${vis.length ? `<div class="cvv"><span class="cvs" aria-hidden="true">${ICON_SUN}</span><span class="cvt"><span class="cvk">My vision${vis.length > 1 ? 's' : ''} for ${y}</span><span class="cvn">${vis.map((v) => { const t = esc(v.g.t); return tied.has(v.g.id) ? `<b>${t}</b>` : `<span>${t}</span>`; }).join('<i aria-hidden="true"> · </i>')}</span></span></div>` : '<span></span>'}</div>`
       + `<div id="p-goal">${goalEdit ? goalsHtml(null) : (() => {
         const ms = Object.entries(goalsMap()).filter(([k]) => /^[ms]/.test(k) && monthsOf(k).includes(mk)).flatMap(([k, l]) => l.filter((g) => !g.vb).map((g) => ({ key: k, g }))).sort((a, b) => (msNo(a) || 99) - (msNo(b) || 99));
         return `<div class="kchart kcal">${steps(ms, true)}</div><button class="gset" id="p-goaladd">${ms.length ? '+ Add another month' : '+ Add a month'}</button>`;
@@ -2082,7 +2082,7 @@
   function goalsHtml(h) {
     const own = planKey(), list = pageGoals();
     if (plan.view === 'month') list.sort((a, b) => (msNo(a) || 99) - (msNo(b) || 99)); // milestones in their number order
-    let out = own[0] === 'y' ? '<p class="ysec">Visions <span>· for the year</span></p>' : '';
+    let out = own[0] === 'y' ? '<div class="ysech"><p class="ysec">Visions <span>· for the year</span></p><button type="button" class="allg" data-allgoals="1" aria-label="All visions, every year">All</button></div>' : '';
     if (own[0] === 'y' && !list.some(({ key, g }) => goalEdit === key + '|' + g.id)) {
       out += `<div class="kchart kyear">${list.map(({ g }) => visBlock({ key: own, g }, own.slice(2), true)).join('')}</div>`;
       if (goalEdit === own + '|new') out += goalFormHtml(own, null);
@@ -2134,8 +2134,7 @@
     goalsOfTask(t, k).forEach((x) => {
       const chain = [x].concat([...goalsAbove(x.g).values()]);
       const mo = chain.find((c) => /^[ms]/.test(c.key) && !c.g.vb), vi = chain.find((c) => c.key[0] === 'y' || c.g.vb);
-      const pick = mo ? [mo.g.id, mo.g.t + ' (' + goalKeyLabel(mo.key).replace(/ \d{4}$/, '') + ')'] : vi ? [vi.g.id, vi.g.t + ' (vision)'] : [x.g.id, x.g.t];
-      seen.set(pick[0], pick[1]);
+      if (mo) seen.set(mo.g.id, mo.g.t + ' (' + goalKeyLabel(mo.key).replace(/ \d{4}$/, '') + ')'); else if (vi) seen.set(vi.g.id, vi.g.t + ' (vision)');
     });
     return [...seen.values()].join(', ');
   }
@@ -2275,11 +2274,9 @@
   /** One vision as a chart: the vision, the finish line, then its numbered months. On the Year page a tap on the vision lights its months below. */
   function visBlock(v, yr, year) {
     const ms = smallerGoals(v.key, v.g.id).filter(isMilestone).sort((a, b) => (msNo(a) || 99) - (msNo(b) || 99));
-    const on = year && goalFilter === v.g.id, dim = year && goalFilter && !on;
-    const head = year
-      ? `<div class="kvrow"><button type="button" class="kvh" data-gfocus="${esc(v.g.id)}" aria-pressed="${on}"><span class="kvs" aria-hidden="true">${ICON_SUN}</span><span class="kvt"><span class="kl">My vision for ${yr}</span><span class="kn big">${esc(v.g.t)}</span></span></button><button type="button" class="kmed" data-goal="${esc(v.g.id)}" aria-label="Edit ${esc(v.g.t)}">${ICON_PEN}</button></div>`
-      : `<button type="button" class="kvh" data-goal="${esc(v.g.id)}"><span class="kvs" aria-hidden="true">${ICON_SUN}</span><span class="kvt"><span class="kl">My vision for ${yr}</span><span class="kn big">${esc(v.g.t)}</span></span></button>`;
-    return `<div class="kv${on ? ' on' : ''}${dim ? ' mut' : ''}">${head}${ms.length ? `<div class="kfin${ms.every((m) => goalIsDone(m.key, m.g)) ? ' done' : ''}"><span class="kfs" aria-hidden="true">${ICON_SUN}</span><span class="kft">${ms.length === 1 ? 'Achieve it' : 'Achieve all ' + ms.length} and you reach <b>${esc(v.g.t)}</b></span></div>${steps(ms)}` : `<button type="button" class="kwn kvadd" data-gaddto="${esc(v.g.id)}">No months planned yet · add one</button>`}</div>`;
+    const on = year ? goalFilter === v.g.id : agOpen.has(v.g.id), dim = year && goalFilter && !on, n = visNo(v);
+    const head = `<div class="kvrow"><button type="button" class="kvh" ${year ? 'data-gfocus' : 'data-agopen'}="${esc(v.g.id)}" aria-expanded="${on}"><span class="kvs kvno" aria-hidden="true">${n || ICON_SUN}</span><span class="kvt"><span class="kl">My vision for ${yr}</span><span class="kn big">${esc(v.g.t)}</span></span><i class="kchev" aria-hidden="true"></i></button><button type="button" class="kmed" data-goal="${esc(v.g.id)}" aria-label="Edit ${esc(v.g.t)}">${ICON_PEN}</button></div>`;
+    return `<div class="kv${on ? ' on open' : ''}${dim ? ' mut' : ''}">${head}${!on ? '' : ms.length ? steps(ms) : `<button type="button" class="kwn kvadd" data-gaddto="${esc(v.g.id)}">No months planned yet · add one</button>`}</div>`;
   }
   function renderAllGoals() {
     const y = String(viewMonth.getFullYear()), ys = [y, String(Number(y) + 1)];
@@ -2320,7 +2317,7 @@
     const { key, g } = f, items = goalItems(key, g), c = goalCount(key, g), [a, b] = goalPeriod(key);
     if (document.activeElement !== $('#g-title')) $('#g-title').value = g.t;
     $('#g-period').textContent = key[0] === 'd' ? goalKeyLabel(key) + "'s goal" : key[0] !== 'y' && !g.vb ? goalKeyLabel(key) : 'Vision for ' + goalKeyLabel(key);
-    $('#g-delete').textContent = (key[0] === 'y' || g.vb ? 'Delete vision' : 'Delete');
+    $('#g-delete').setAttribute('aria-label', key[0] === 'y' || g.vb ? 'Delete vision' : 'Delete');
     fitGoalName();
     $('#g-prog').classList.toggle('hide', !c.total);
     if (c.total) {
