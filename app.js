@@ -1117,7 +1117,7 @@
         fattr = `data-ymile="${esc(bigF.g.id)}|${mk}|${x ? esc(x.g.id) : ''}"`;
         fring = !x ? '' : done ? `<i class="vok fring">${ICON_CHECK}</i>` : `<span class="ringwrap fring">${ringSvg(c.done, c.total)}</span>`;
       }
-      tiles += `<button class="${cls}${fx}" ${fattr} aria-label="${MON[m]} ${y}: ${[msAll.length ? msAll.map((x) => x.g.t).join(', ') : '', sub].filter(Boolean).join(', ')}"><b>${MON3(m)}</b>${fring}${msAll.length ? `<span class="yml">${msAll.map((x) => `<span class="${msCls(x).trim()}${msHere && !msHere.some((z) => z.g.id === x.g.id) ? ' fo' : ''}">${msNum(x) + esc(x.g.t)}</span>`).join(', ')}</span>` : ''}</button>`;
+      tiles += `<button class="${cls}${fx}" ${fattr} aria-label="${MON[m]} ${y}: ${[msAll.length ? msAll.map((x) => x.g.t).join(', ') : '', sub].filter(Boolean).join(', ')}"><b>${MON3(m)}</b>${fring}${msAll.length ? `<span class="yml">${msAll.map((x) => `<span class="${msCls(x).trim()}${msHere && !msHere.some((z) => z.g.id === x.g.id) ? ' fo' : ''}">${msNum(x) + esc(x.g.t)}</span>`).join('')}</span>` : ''}</button>`; // one goal per line
     }
     const ny = new Date().getFullYear(), to = y === ny ? ny + 1 : ny;
     void to; // other years: tap the year at the top
