@@ -74,6 +74,7 @@
       S.onboarded = !!o.onboarded;
       purgeTrash();
       dayGoalsToPriorities();
+      if (S.settings.goals) pruneGoals(S.settings.goals); // a month whose vision was deleted stands on its own
       if (!S.settings.goalStars) { S.tasks.forEach((t) => { if (goalsOfTask(t, t.date).length) t.star = true; }); S.settings.goalStars = 1; }
       if (!S.settings.weekNames) { Object.entries(S.settings.goals).forEach(([k, l]) => { if (k[0] !== 'w') return; (l || []).forEach((g) => { const ms = (g.up || []).map(findGoal).find(Boolean); if (!ms || ms.g.t === g.t) return; S.tasks.forEach((t) => { if ((g.links || []).includes(t.id) && t.title === ms.g.t) t.title = g.t; }); }); }); S.settings.weekNames = 1; }
     } catch (e) { /* keep defaults */ }
@@ -175,6 +176,9 @@
       const t = findTask(e.taskId);
       if (!t) return 'Restore “' + e.title + '” first';
       t.skipDates = (t.skipDates || []).filter((d) => d !== e.day);
+    } else if (e.kind === 'goals') { // all visions, months and weeks at once; nothing made since is lost
+      const G = S.settings.goals || (S.settings.goals = {});
+      Object.entries(e.goals || {}).forEach(([k, l]) => { const have = new Set((G[k] || []).map((g) => g.id)); G[k] = (G[k] || []).concat(l.filter((g) => !have.has(g.id))); });
     } else if (e.kind === 'step') {
       const t = findTask(e.taskId);
       if (!t) return 'Restore “' + e.title + '” first';
@@ -1939,6 +1943,8 @@
   function pruneGoals(G) {
     const cut = addDays(today(), -400);
     Object.keys(G).forEach((k) => { if ((/^[dw]:/.test(k) && k.slice(2) < cut) || !(G[k] || []).length) delete G[k]; });
+    const ids = new Set(Object.values(G).flatMap((l) => l.map((g) => g.id)));
+    Object.values(G).forEach((l) => l.forEach((g) => { if (g.up && g.up.some((id) => !ids.has(id))) g.up = g.up.filter((id) => ids.has(id)); }));
   }
   /** Changes the goals with fn(copy), then saves and redraws. */
   function editGoals(fn) {
@@ -2124,7 +2130,7 @@
     editGoals((G) => { G[key] = (G[key] || []).concat([{ id: nid, t: v, done: false, links: [], up: [...goalUp] }]); });
     goalReminder(key, nid);
     if (/^[ms]/.test(key)) askWeekly(nid);
-    if (key[0] === 'y' && cur === 'plan') { goalFilter = nid; renderPlan(); toast('Vision added. Now add its first month'); }
+    if (key[0] === 'y' && cur === 'plan') { agOpen.add(nid); renderPlan(); toast('Vision added. Now add its first month'); }
   }
   function findGoal(id) {
     for (const [key, list] of Object.entries(goalsMap())) { const g = list.find((x) => x.id === id); if (g) return { key, g }; }
@@ -2417,6 +2423,28 @@
   const steps = (list, cal) => { const lit = cal && !!goalFilter && list.some((x) => x.g.id === goalFilter || weeks(x).some((w) => w.g.id === goalFilter)); return list.map((m) => { const set = msSet(m), d = goalIsDone(m.key, m.g), wl = weeks(m), open = cal ? !!goalFilter && (goalFilter === m.g.id || wl.some((w) => w.g.id === goalFilter)) : agOpen.has(m.g.id), dim = lit && !open;
     return `<div class="km${set ? ' set' : ' unset'}${d ? ' done' : ''}${open ? ' open' : ''}${dim ? ' mut' : ''}"><div class="kmrow"><button type="button" class="kmh" ${cal ? 'data-gfocus' : 'data-agopen'}="${esc(m.g.id)}" aria-expanded="${open}">${underVis(m) ? `<span class="kmno" aria-label="Step ${msNo(m)}${d ? ', done' : ''}">${msNo(m)}</span>` : `<span class="kmf" aria-hidden="true">${ICON_FLAG.replace(/width="14" height="14"/, 'width="18" height="18"')}</span>`}<span class="kmt"><span class="kn">${esc(m.g.t)} <span class="kmw">(${esc(when(m))})</span></span></span><i class="kchev" aria-hidden="true"></i></button><button type="button" class="kmed" data-goal="${esc(m.g.id)}" aria-label="Edit ${esc(m.g.t)}">${ICON_PEN}</button></div>${open ? branch(m, wl, cal) : ''}</div>`; }).join(''); };
   /** One vision as a chart: the vision, the finish line, then its numbered months. On the Year page a tap on the vision lights its months below. */
+  const goalTotal = () => Object.values(goalsMap()).reduce((n, l) => n + l.length, 0);
+  // ---------- delete all: every vision, month and week go in one step (reminders stay), behind the fingerprint ----------
+  let confirmThen = null, delArmed = 0;
+  /** Asks for the fingerprint (or the phone's screen lock, or Touch ID). Where none can be asked, a second tap confirms. */
+  function confirmIdentity(title, fn) {
+    let asked = false;
+    try { asked = !!(N.confirmIdentity && N.confirmIdentity(title)); } catch (e) { asked = false; }
+    if (asked) { confirmThen = fn; return; }
+    if (delArmed > Date.now()) { delArmed = 0; fn(); return; }
+    delArmed = Date.now() + 4000; toast('Tap Delete all again to confirm'); const b = $('#ag-delall'); if (b) b.textContent = 'Tap again to delete all';
+  }
+  function onConfirm(ok) { const fn = confirmThen; confirmThen = null; if (ok && fn) fn(); }
+  function deleteAllGoals() {
+    const goals = JSON.parse(JSON.stringify(goalsMap())), n = Object.values(goals).reduce((a, l) => a + l.length, 0);
+    if (!n) return;
+    undoSnap = JSON.stringify({ tasks: S.tasks, trash: S.trash, goals });
+    trashPush({ kind: 'goals', goals, n });
+    S.settings.goals = {}; goalFilter = goalEdit = null; agOpen.clear();
+    save(); renderAll();
+    if ($('#allsheet').classList.contains('on')) renderAllGoals();
+    toast('Deleted all visions, months and weeks. Reminders stay', true);
+  }
   function addMonthFor(id) { const f = findGoal(id); if (!f) return; if (goalPeriod(f.key)[1] < today()) { toast('That year has passed'); return; } openMonthSheet(goalPeriod(f.key)[1].slice(0, 4)); moS.vis = f.g.id; renderMonthSheet(); }
   function visBlock(v, yr, year) {
     const ms = smallerGoals(v.key, v.g.id).filter(isMilestone).sort((a, b) => (msNo(a) || 99) - (msNo(b) || 99));
@@ -2431,12 +2459,13 @@
     return `<div class="kv${on ? ' on open' : ''}${dim ? ' mut' : ''}${all ? ' won' : ''}${ms.length ? '' : ' nomo'}">${head}${!on || year ? '' : ms.length ? steps(ms, year) : `<button type="button" class="kb kbadd kvadd3" data-agnewm="${esc(v.g.id)}">+ Monthly reminders <i class="kbnone">(none yet)</i></button>`}</div>`;
   }
   function renderAllGoals() {
-    const y = cur === 'plan' && plan.at ? plan.at.slice(0, 4) : String(viewMonth.getFullYear()), ys = [y];
-    const G = goalsMap();
+    // See all means all: every year that has a vision, month or week, oldest first
+    const G = goalsMap(), yOf = (k) => k[0] === 'w' ? addDays(k.slice(2), 6).slice(0, 4) : k.slice(2, 6);
+    const ys = [...new Set(Object.keys(G).filter((k) => /^[ymsw]:/.test(k) && (G[k] || []).length).map(yOf))].sort();
     let h = '';
     ys.forEach((yr) => {
       const vis = visList('y:' + yr);
-      const loose = Object.entries(G).filter(([k]) => /^[ms]/.test(k) && k.slice(2, 6) === yr).flatMap(([k, l]) => l.filter((g) => !g.vb && !(g.up || []).length).map((g) => ({ key: k, g })));
+      const loose = Object.entries(G).filter(([k]) => /^[ms]/.test(k) && k.slice(2, 6) === yr).flatMap(([k, l]) => l.filter((g) => !g.vb && !(g.up || []).some((id) => findGoal(id))).map((g) => ({ key: k, g }))); // no vision, or its vision was deleted
       if (!vis.length && !loose.length && !Object.keys(G).some((k) => k[0] === 'w' && addDays(k.slice(2), 6).slice(0, 4) === yr)) return;
       h += `<h3 class="agy">${yr}</h3>`;
       vis.forEach((v) => {
@@ -2447,7 +2476,7 @@
       const lw = Object.entries(G).filter(([k]) => k[0] === 'w' && addDays(k.slice(2), 6).slice(0, 4) === yr).flatMap(([k, l]) => l.filter((g) => !(g.up || []).some((id) => findGoal(id))).map((g) => ({ key: k, g }))).sort((a, b) => a.key.localeCompare(b.key));
       if (lw.length) h += `<div class="kv loose"><p class="kml">Weeks not under a month</p><div class="kbr kbloose">${lw.map((w) => { const d = goalIsDone(w.key, w.g); return `<button type="button" class="kb${d ? ' done' : ''}" data-goal="${esc(w.g.id)}"><span class="kbd" aria-hidden="true">${d ? ICON_CHECK : ''}</span><span class="kbs" aria-hidden="true">${ICON_STAR}</span><span class="kbt">${esc(w.g.t)}</span><span class="kbw">${esc(wkName(w.key))}</span></button>`; }).join('')}</div></div>`;
     });
-    $('#ag-list').classList.add('kchart'); $('#ag-list').innerHTML = (h || '<p class="agn">Nothing planned yet.</p>') + '<div class="agadd"><button type="button" class="addbtn" data-agnew="month">+ Monthly reminders</button><button type="button" class="addbtn" data-agnew="week">+ Weekly reminders</button></div>';
+    $('#ag-list').classList.add('kchart'); $('#ag-list').innerHTML = (h || '<p class="agn">Nothing planned yet.</p>') + '<div class="agadd"><button type="button" class="addbtn" data-agnew="month">+ Monthly reminders</button><button type="button" class="addbtn" data-agnew="week">+ Weekly reminders</button></div>' + (goalTotal() ? '<button type="button" class="emptyall" id="ag-delall">Delete all visions, months and weeks</button>' : '');
   }
   const agOpen = new Set();
   function openAllGoals() { agOpen.clear(); renderAllGoals(); $('#allsheet').classList.add('on'); }
@@ -3644,13 +3673,16 @@
 
   // ---------- history screen ----------
   let hFilter = 'all', emptyArmed = 0;
-  const trashType = (e) => e.kind === 'step' ? 'step' : e.kind === 'task' && stepsOf(e.task).length ? 'checklist' : 'reminder';
+  const trashType = (e) => e.kind === 'goals' ? 'vision' : e.kind === 'step' ? 'step' : e.kind === 'task' && stepsOf(e.task).length ? 'checklist' : 'reminder';
   function clockOf(ms) { const d = new Date(ms); return fmt12(pad(d.getHours()) + ':' + pad(d.getMinutes())); }
   function shortDay(day) { const p = parse(day); return DOW[p.getDay()].slice(0, 3) + ' ' + p.getDate() + ' ' + MON[p.getMonth()].slice(0, 3); }
   function trashRow(e) {
     const type = trashType(e), when = ymd(new Date(e.at)) === today() ? clockOf(e.at) : shortDay(ymd(new Date(e.at)));
     let title, detail, icon, cls;
-    if (e.kind === 'step') {
+    if (e.kind === 'goals') {
+      title = 'All visions, months and weeks'; detail = e.n + (e.n === 1 ? ' item' : ' items'); cls = 'stp';
+      icon = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="1"/></svg>';
+    } else if (e.kind === 'step') {
       title = e.step.text; detail = 'Step · ' + e.title; cls = 'stp';
       icon = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>';
     } else if (e.kind === 'day') {
@@ -4572,6 +4604,7 @@ ${planForAI()}`;
     if (!el) return;
     const ds = el.dataset;
     if (ds.nav) {
+      closeAllGoals(); // a sheet never stays open over another screen
       if (ds.nav === 'calendar' || ds.nav === 'vision') calOpen = MONTH_OPEN;
       if (ds.nav === 'vision') { const mk = viewMonth.getFullYear() + '-' + pad(viewMonth.getMonth() + 1); if (cur !== 'calendar' && ['today', 'settings', 'plan', 'history'].includes(cur)) stack.push(cur); calVis = true; calEnter = true; calYear = false; goalFilter = goalEdit = null; show('calendar', false); void mk; renderCalendar(); return; }
       if (ds.nav === 'calendar') { calYear = false; calVis = false; goalFilter = goalEdit = null; }
@@ -4757,6 +4790,7 @@ ${planForAI()}`;
         if (undoSnap) {
           const u = JSON.parse(undoSnap);
           S.tasks = u.tasks || []; S.trash = u.trash || [];
+          if (u.goals) { S.settings.goals = u.goals; if ($('#allsheet').classList.contains('on')) renderAllGoals(); }
           undoSnap = null; commit(); $('#toast').classList.remove('on');
           if (cur === 'list' && !(listOpen && findTask(listOpen.id))) goBack();
         }
@@ -4770,6 +4804,7 @@ ${planForAI()}`;
       case 'sy-up': syncAction('up', '#sy-email', '#sy-pw', '#sy-msg'); break;
       case 'sy-reset': syncAction('reset', '#sy-email', '#sy-pw', '#sy-msg'); break;
       case 'sy-now': try { if (window.EasySync) EasySync.push(S); } catch (er) { } if (update) startUpdate(); else { updAuto = true; checkUpdate(true); } refreshUpdRow(); break;
+      case 'ag-delall': confirmIdentity('Delete all visions, months and weeks', deleteAllGoals); break;
       case 'sy-out': EasySync.signOut().then(() => { toast('Signed out. Your plan stays on this device'); syncRefresh(); }); break;
       case 'w-in': syncAction('in', '#w-email', '#w-pw', '#w-msg'); break;
       case 'w-up': syncAction('up', '#w-email', '#w-pw', '#w-msg'); break;
@@ -5157,6 +5192,7 @@ ${planForAI()}`;
     onLinkPreview(json) { gotPreview(json); },
     onTheme() { applyTheme(); },
     onUpdate(kind, ok) { onUpdate(kind, ok); },
+    onConfirm(ok) { onConfirm(ok); },
     getState() { return S; },
     applyRemote(tasks, settings, u) {
       if (tasks) S.tasks = tasks.filter((t) => t && t.id && validDate(t.date));

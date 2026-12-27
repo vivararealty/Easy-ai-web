@@ -276,6 +276,16 @@
         .then((c) => call('onLockAuth', 'bio', !!c)).catch(() => call('onLockAuth', 'bio', false));
     },
     lockPhone: () => call('onLockAuth', 'device', false),
+    /** Asks for Touch ID before something big. Returns false when this computer can't ask, so the app asks another way. */
+    confirmIdentity: () => {
+      if (!bioOk || !navigator.credentials) return false;
+      const o = lockGet();
+      const ask = o.cred
+        ? navigator.credentials.get({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), allowCredentials: [{ type: 'public-key', id: unb64(o.cred) }], userVerification: 'required', timeout: 60000 } }).then((c) => !!c)
+        : bioMake().then((id) => { lockPut(Object.assign(lockGet(), { cred: id })); return true; });
+      ask.then((ok) => call('onConfirm', ok)).catch(() => call('onConfirm', false));
+      return true;
+    },
     finishTalk: () => { },
     systemDark: () => !!(window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches),
 
