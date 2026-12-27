@@ -365,11 +365,15 @@
   <form class="wcard" onsubmit="return false" autocomplete="on">
     <span data-logo="64"></span>
     <h1 id="w-title">Welcome to Easy AI</h1>
-    <p>Sign in with the same email as on your phone and your plan appears here.</p>
+    <p>Sign in with the same Google account as on your phone and your plan appears here.</p>
+    <button type="button" class="btn gbtn" id="w-google"><span data-gicon></span><span>Continue with Google</span></button>
+    <button type="button" class="linkbtn gemail" id="w-emailon">Use email and password instead</button>
+    <div class="wemail">
     <input class="field" id="w-email" type="email" placeholder="Email" autocomplete="email">
     <input class="field" id="w-pw" type="password" placeholder="Password" autocomplete="current-password">
     <button class="btn" id="w-in">Sign in</button>
     <button class="btn ghost" id="w-up">Create account</button>
+    </div>
     <span class="status" id="w-msg"></span>
     <button type="button" class="linkbtn" id="w-skip">Use without syncing</button>
   </form>

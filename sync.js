@@ -9,6 +9,7 @@
   const SHARED = ['name', 'morning', 'evening', 'morningOn', 'eveningOn', 'defaultRemind', 'voiceReplies', 'greetMorning', 'greetEvening', 'tone', 'brief', 'chime', 'ringtone', 'goals', 'vision'];
 
   let auth = null, db = null, user = null, unsubTasks = null, unsubSettings = null;
+  let pendingGoogle = null;
   let lastTasks = {}, lastSettings = '', status = 'off', error = '', firstSnap = false, settingsSnap = false;
   const listeners = [];
   const notify = () => listeners.forEach((f) => { try { f(); } catch (e) { } });
@@ -131,6 +132,18 @@
     },
 
     signIn(email, pw) { return auth.signInWithEmailAndPassword(String(email).trim(), pw); },
+    /** Google: on the phone the system account picker gives a Google token; on the computer a Google window opens. */
+    google() {
+      const N = window.Native;
+      if (N && !N.isWeb && N.googleSignIn) {
+        const cid = window.EASYAI_GOOGLE_CLIENT_ID || '';
+        if (!cid) return Promise.reject({ code: 'google-not-set' });
+        return new Promise((res, rej) => { pendingGoogle = { res, rej }; try { N.googleSignIn(cid); } catch (e) { pendingGoogle = null; rej(e); } });
+      }
+      return auth.signInWithPopup(new firebase.auth.GoogleAuthProvider());
+    },
+    _google(idToken) { const p = pendingGoogle; pendingGoogle = null; if (!p) return; auth.signInWithCredential(firebase.auth.GoogleAuthProvider.credential(idToken)).then(p.res, p.rej); },
+    _googleErr(m) { const p = pendingGoogle; pendingGoogle = null; if (p) p.rej({ code: /Cancel/i.test(m) ? 'google-cancel' : 'google-fail', message: m }); },
     signUp(email, pw) { return auth.createUserWithEmailAndPassword(String(email).trim(), pw); },
     reset(email) { return auth.sendPasswordResetEmail(String(email).trim()); },
     signOut() { handOffToPhone(null); return auth.signOut(); },
@@ -142,6 +155,12 @@
       if (/invalid-email/.test(c)) return 'That email doesn\'t look right.';
       if (/network/.test(c)) return 'No internet connection. Try again when you\'re online.';
       if (/too-many-requests/.test(c)) return 'Too many tries. Wait a minute and try again.';
+      if (/google-cancel|popup-closed|cancelled-popup/.test(c)) return '';
+      if (/google-not-set/.test(c)) return 'Google sign-in is almost ready: it needs the Google setup in Firebase.';
+      if (/unauthorized-domain/.test(c)) return 'Add this site under Firebase › Authentication › Settings › Authorized domains.';
+      if (/popup-blocked/.test(c)) return 'Allow pop-ups for this site, then try again.';
+      if (/operation-not-allowed/.test(c) && /google/i.test((e && e.message) || '')) return 'Google sign-in is switched off in Firebase. Turn on Google under Authentication.';
+      if (/google-fail/.test(c)) return 'Google sign-in didn\'t work: ' + ((e && e.message) || '').slice(0, 100);
       if (/operation-not-allowed/.test(c)) return 'Email sign-in is switched off in Firebase. Turn on Email/Password under Authentication.';
       return 'Something went wrong: ' + (c || (e && e.message) || 'unknown');
     }

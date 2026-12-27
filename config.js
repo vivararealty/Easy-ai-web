@@ -8,3 +8,5 @@ window.EASYAI_FIREBASE = {
   appId: '1:638807667846:web:5912d32d09f12295b80d07'
 };
 window.EASYAI_WEB_URL = '';
+/* Google sign-in on the phone: the Web client ID from Firebase › Authentication › Sign-in method › Google. Not secret. */
+window.EASYAI_GOOGLE_CLIENT_ID = '638807667846-qh9n04jm3ru5pcglsb2jdt2ceiqn5bmk.apps.googleusercontent.com';
