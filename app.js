@@ -728,8 +728,8 @@
   const webVersion = () => { try { return Number(N.webVersion ? N.webVersion() : 0) || appVersion(); } catch (e) { return appVersion(); } };
   /** Looks on the website for a newer version. New screens need only a reload; a new app installs from inside. */
   function checkUpdate(force) {
-    if (WEB || !appVersion() || (!force && Date.now() - updChecked < 3600e3)) return;
-    updChecked = Date.now();
+    if (WEB || !appVersion() || (!force && Date.now() - updChecked < 600e3)) return;
+    updChecked = Date.now(); updChecking = true; refreshUpdRow();
     fetch(SITE + 'version.json?t=' + Date.now(), { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((v) => {
       update = null;
       if (v) {
@@ -737,21 +737,30 @@
         if (Number(v.code) > app && minN > app) update = { kind: 'apk', code: Number(v.code), name, url: SITE + (v.apk || 'EasyAI.apk') };
         else if (v.webZip && N.webUpdate && Number(v.web || v.code) > webVersion()) update = { kind: 'web', code: Number(v.web || v.code), name, url: SITE + v.webZip + '?v=' + (v.web || v.code) };
       }
-      renderSetupCard();
-      if (cur === 'settings') renderSettings();
-    }).catch(() => { updChecked = 0; });
+      updChecking = false;
+      renderSetupCard(); refreshUpdRow();
+      if (updAuto) { updAuto = false; if (update) startUpdate(); else toast('Synced. Easy AI is up to date'); }
+    }).catch(() => { updChecked = 0; updChecking = false; refreshUpdRow(); if (updAuto) { updAuto = false; toast("Couldn't check for updates. Check the internet"); } });
   }
+  let updChecking = false, updAuto = false;
+  /** Sync also keeps the app up to date: one tap syncs and puts in any waiting update. */
+  function updRow() {
+    if (WEB || !appVersion()) return '';
+    const st = updBusy ? 'Updating…' : updChecking ? 'Checking…' : update ? 'A new version is ready' : 'Up to date';
+    return `<div class="sr" id="updrow"><div><div class="n">Easy AI 1.0.${webVersion()}</div><div class="d"><span class="status${update && !updBusy ? '' : ' ok'}">${st}</span></div></div><button class="btn ghost" id="sy-now">${update && !updBusy ? 'Update' : 'Sync now'}</button></div>`;
+  }
+  function refreshUpdRow() { const r = $('#updrow'); if (r) r.outerHTML = updRow(); }
   let updBusy = false;
   function startUpdate() {
     if (!update || updBusy) return;
-    if (update.kind === 'web') { updBusy = true; renderSetupCard(); try { N.webUpdate(update.url, update.code); } catch (e) { updBusy = false; } return; }
+    if (update.kind === 'web') { updBusy = true; renderSetupCard(); refreshUpdRow(); try { N.webUpdate(update.url, update.code); } catch (e) { updBusy = false; } return; }
     let r = ''; try { r = N.apkUpdate ? N.apkUpdate(update.url) : 'old'; } catch (e) { r = 'old'; }
     if (r === 'old') { openLink(update.url); toast('Downloading. When it finishes, open the file and tap Install'); return; }
     if (r === 'allow') { toast('Allow Easy AI to update itself, then come back and tap Update'); return; }
-    updBusy = true; renderSetupCard();
+    updBusy = true; renderSetupCard(); refreshUpdRow();
   }
   function onUpdate(kind, ok) {
-    updBusy = false;
+    updBusy = false; refreshUpdRow();
     if (!ok) toast("Couldn't update. Check the internet and try again");
     renderSetupCard();
   }
@@ -845,7 +854,7 @@
     $('#c-month').setAttribute('aria-label', 'Show the whole year');
     { const fold = !calOpen && !document.documentElement.classList.contains('wide'), sd0 = parse(selDay);
       $('#s-calendar').classList.toggle('folded', fold);
-      if (fold) { $('#c-month').innerHTML = esc(DOW[sd0.getDay()].slice(0, 3)) + ', ' + sd0.getDate() + ' ' + esc(MON3(sd0.getMonth())); $('#c-month').setAttribute('aria-label', 'Show the month'); }
+      if (fold) { $('#c-month').innerHTML = esc(DOW[sd0.getDay()].slice(0, 3)) + ', ' + sd0.getDate() + ' ' + esc(MON3(sd0.getMonth())); $('#c-month').setAttribute('aria-label', 'Show the whole year'); }
       const fb = $('#c-fold'); if (fb) fb.hidden = true; }
     const first = new Date(y, m, 1), start = new Date(first);
     start.setDate(1 - first.getDay());
@@ -2408,15 +2417,18 @@
   const steps = (list, cal) => { const lit = cal && !!goalFilter && list.some((x) => x.g.id === goalFilter || weeks(x).some((w) => w.g.id === goalFilter)); return list.map((m) => { const set = msSet(m), d = goalIsDone(m.key, m.g), wl = weeks(m), open = cal ? !!goalFilter && (goalFilter === m.g.id || wl.some((w) => w.g.id === goalFilter)) : agOpen.has(m.g.id), dim = lit && !open;
     return `<div class="km${set ? ' set' : ' unset'}${d ? ' done' : ''}${open ? ' open' : ''}${dim ? ' mut' : ''}"><div class="kmrow"><button type="button" class="kmh" ${cal ? 'data-gfocus' : 'data-agopen'}="${esc(m.g.id)}" aria-expanded="${open}">${underVis(m) ? `<span class="kmno" aria-label="Step ${msNo(m)}${d ? ', done' : ''}">${msNo(m)}</span>` : `<span class="kmf" aria-hidden="true">${ICON_FLAG.replace(/width="14" height="14"/, 'width="18" height="18"')}</span>`}<span class="kmt"><span class="kn">${esc(m.g.t)} <span class="kmw">(${esc(when(m))})</span></span></span><i class="kchev" aria-hidden="true"></i></button><button type="button" class="kmed" data-goal="${esc(m.g.id)}" aria-label="Edit ${esc(m.g.t)}">${ICON_PEN}</button></div>${open ? branch(m, wl, cal) : ''}</div>`; }).join(''); };
   /** One vision as a chart: the vision, the finish line, then its numbered months. On the Year page a tap on the vision lights its months below. */
+  function addMonthFor(id) { const f = findGoal(id); if (!f) return; if (goalPeriod(f.key)[1] < today()) { toast('That year has passed'); return; } openMonthSheet(goalPeriod(f.key)[1].slice(0, 4)); moS.vis = f.g.id; renderMonthSheet(); }
   function visBlock(v, yr, year) {
     const ms = smallerGoals(v.key, v.g.id).filter(isMilestone).sort((a, b) => (msNo(a) || 99) - (msNo(b) || 99));
     const inside = year && !!goalFilter && ms.some((m) => m.g.id === goalFilter || smallerGoals(m.key, m.g.id).some((w) => w.g.id === goalFilter)), on = year ? goalFilter === v.g.id || inside : agOpen.has(v.g.id), dim = year && goalFilter && !on, n = visNo(v);
     const nd = ms.filter((m) => goalIsDone(m.key, m.g)).length, all = ms.length && nd === ms.length;
     // every card has the same three lines: label, name, bar. Reached: the label says Congratulations
     const pc = ms.length ? Math.round(100 * nd / ms.length) : 0;
-    const prog = `<span class="kvp${all ? ' full' : ''}"><b style="width:${all ? 100 : pc ? Math.max(4, pc) : 0}%"></b></span><span class="kvpt">${pc}%</span>`;
+    const prog = year && on && !ms.length && goalPeriod(v.key)[1] >= today()
+      ? `<span class="kvaddin" data-agnewm="${esc(v.g.id)}" role="button">+ Monthly reminders <i>(none yet)</i></span>` // same line, same height
+      : `<span class="kvp${all ? ' full' : ''}"><b style="width:${all ? 100 : pc ? Math.max(4, pc) : 0}%"></b></span><span class="kvpt">${pc}%</span>`;
     const head = `<div class="kvrow"><button type="button" class="kvh" ${year ? 'data-gfocus' : 'data-agopen'}="${esc(v.g.id)}" aria-expanded="${on}"><span class="kvs kvno${all ? ' won' : ''}${ms.length ? '' : ' nomo'}" aria-hidden="true">${n || ICON_SUN}</span><span class="kvt"><span class="kl${all ? ' kcg' : ''}">${all ? 'Congratulations!' : 'My vision for ' + yr}</span><span class="kn big">${esc(v.g.t)}</span>${prog}</span><i class="kchev" aria-hidden="true"></i></button><button type="button" class="kmed" data-goal="${esc(v.g.id)}" aria-label="Edit ${esc(v.g.t)}">${ICON_PEN}</button></div>`;
-    return `<div class="kv${on ? ' on open' : ''}${dim ? ' mut' : ''}${all ? ' won' : ''}${ms.length ? '' : ' nomo'}">${head}${!on ? '' : ms.length ? steps(ms, year) : `<button type="button" class="kb kbadd kvadd3" data-agnewm="${esc(v.g.id)}">+ Monthly reminders <i class="kbnone">(none yet)</i></button>`}</div>`;
+    return `<div class="kv${on ? ' on open' : ''}${dim ? ' mut' : ''}${all ? ' won' : ''}${ms.length ? '' : ' nomo'}">${head}${!on || year ? '' : ms.length ? steps(ms, year) : `<button type="button" class="kb kbadd kvadd3" data-agnewm="${esc(v.g.id)}">+ Monthly reminders <i class="kbnone">(none yet)</i></button>`}</div>`;
   }
   function renderAllGoals() {
     const y = cur === 'plan' && plan.at ? plan.at.slice(0, 4) : String(viewMonth.getFullYear()), ys = [y];
@@ -2819,9 +2831,9 @@
     const i = syncInfo();
     if (i.signedIn) {
       const st = i.status === 'synced' ? '<span class="status ok">Synced</span>' : i.status === 'error' ? `<span class="status bad">Not syncing: ${esc(i.error).slice(0, 120)}</span>` : '<span class="status">Syncing…</span>';
-      return `<div class="sr"><div><div class="n">${esc(i.email)}</div><div class="d">${st}</div></div><button class="btn ghost" id="sy-out">Sign out</button></div>`;
+      return updRow() + `<div class="sr"><div><div class="n">${esc(i.email)}</div><div class="d">${st}</div></div><button class="btn ghost" id="sy-out">Sign out</button></div>`;
     }
-    return `<div class="keybox">
+    return updRow() + `<div class="keybox">
       <label>Sync with your ${WEB ? 'phone' : 'computer'}</label>
       <button class="btn gbtn" id="sy-google">${ICON_G}<span>Continue with Google</span></button>
       <span class="status" id="sy-gmsg"></span>
@@ -4554,6 +4566,8 @@ ${planForAI()}`;
     if (mso) { openMonthVision(mso.dataset.msopen); return; }
     const wkf = e.target.closest('[data-wkfocus]');
     if (wkf) { const id = wkf.dataset.wkfocus; goalMenu = null; goalFilter = goalFilter === id ? null : id; goalEdit = null; renderPlan(); return; }
+    const nmi = e.target.closest('span[data-agnewm]');
+    if (nmi) { addMonthFor(nmi.dataset.agnewm); return; }
     const el = e.target.closest('button');
     if (!el) return;
     const ds = el.dataset;
@@ -4653,7 +4667,7 @@ ${planForAI()}`;
     if ((ds.wkweek || ds.wkd) && wkS) settleKeyboard();
     if (ds.mom && moS) { moS.months = moS.months.includes(ds.mom) ? moS.months.filter((x) => x !== ds.mom) : moS.months.concat([ds.mom]); renderMonthSheet(); return; }
     if (ds.mov && moS) { moS.vis = moS.vis === ds.mov ? null : ds.mov; renderMonthSheet(); return; }
-    if (ds.agnewm) { const f = findGoal(ds.agnewm); if (f) { if (goalPeriod(f.key)[1] < today()) { toast('That year has passed'); return; } openMonthSheet(goalPeriod(f.key)[1].slice(0, 4)); moS.vis = f.g.id; renderMonthSheet(); } return; }
+    if (ds.agnewm) { addMonthFor(ds.agnewm); return; }
     if (ds.agnew) { const y = (cur === 'plan' && plan.at ? plan.at : today()).slice(0, 4); if (ds.agnew === 'month') openMonthSheet(y); else openFreeWeek(y); return; }
     if (ds.wkweek && wkS) { const [pa, pb] = goalPeriod(wkMs().key); wkS.days.set(ds.wkweek, new Set(wkDaysOf(ds.wkweek).filter((k) => k >= pa && k <= pb && parse(k).getDay() % 6 !== 0))); renderWeekSheet(); return; }
     if (ds.wkweek && wkS && !wkS.days.get(ds.wkweek).size) { wkS.days.set(ds.wkweek, new Set(wkDaysOf(ds.wkweek))); renderWeekSheet(); return; }
@@ -4722,7 +4736,7 @@ ${planForAI()}`;
       case 'c-prev': viewMonth = calYear ? new Date(viewMonth.getFullYear() - 1, viewMonth.getMonth(), 1) : new Date(viewMonth.getFullYear(), viewMonth.getMonth() - 1, 1); renderCalendar(); break;
       case 'c-next': viewMonth = calYear ? new Date(viewMonth.getFullYear() + 1, viewMonth.getMonth(), 1) : new Date(viewMonth.getFullYear(), viewMonth.getMonth() + 1, 1); renderCalendar(); break;
       case 'c-fold': calOpen = false; renderCalendar(); { const sc = $('#s-calendar .scroll'); if (sc) sc.scrollTop = 0; } break;
-      case 'c-month': if (!calOpen && !calYear) { calOpen = true; renderCalendar(); break; } if (calVis) { const y = String(viewMonth.getFullYear()); plan.view = 'year'; plan.at = y === today().slice(0, 4) ? today() : y + '-01-01'; goalFilter = goalEdit = null; planTrail.length = 0; show("plan"); renderPlan(); scrollPlanTop(); break; } calYear = !calYear; renderCalendar(); break;
+      case 'c-month': if (!calOpen && !calYear) calOpen = true; /* the date goes straight to the year */ if (calVis) { const y = String(viewMonth.getFullYear()); plan.view = 'year'; plan.at = y === today().slice(0, 4) ? today() : y + '-01-01'; goalFilter = goalEdit = null; planTrail.length = 0; show("plan"); renderPlan(); scrollPlanTop(); break; } calYear = !calYear; renderCalendar(); break;
       case 'k-close': leaveTalk(); break;
       case 'k-mic': if (listenHandler) { micTap(sendTalk, talkStatus); } else talkListen(); break;
       case 'k-type': typing = !typing; $('#k-typerow').classList.toggle('hide', !typing); if (typing) $('#k-input').focus(); break;
@@ -4755,6 +4769,7 @@ ${planForAI()}`;
       case 'sy-in': syncAction('in', '#sy-email', '#sy-pw', '#sy-msg'); break;
       case 'sy-up': syncAction('up', '#sy-email', '#sy-pw', '#sy-msg'); break;
       case 'sy-reset': syncAction('reset', '#sy-email', '#sy-pw', '#sy-msg'); break;
+      case 'sy-now': try { if (window.EasySync) EasySync.push(S); } catch (er) { } if (update) startUpdate(); else { updAuto = true; checkUpdate(true); } refreshUpdRow(); break;
       case 'sy-out': EasySync.signOut().then(() => { toast('Signed out. Your plan stays on this device'); syncRefresh(); }); break;
       case 'w-in': syncAction('in', '#w-email', '#w-pw', '#w-msg'); break;
       case 'w-up': syncAction('up', '#w-email', '#w-pw', '#w-msg'); break;

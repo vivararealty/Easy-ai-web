@@ -1670,7 +1670,8 @@ html.dark .gbtn{background:#131314;color:#e3e3e3;border-color:#8e918f}
 #goalsheet .grt{font-weight:700;font-size:15px}
 #goalsheet .grem small{flex-basis:100%;margin-left:42px;margin-top:-4px;font-size:11px;color:var(--faint)}
 /* a lit vision: the others step aside and its months come right up */
-.kyear.lit .kv.mut,.glist.lit > .gset{display:none}
+/* a tapped vision stays exactly where it is; the others only fade */
+.kyear.lit .kv.mut{opacity:.3}.glist.lit > .gset{opacity:.3;pointer-events:none}
 
 #mosheet{position:fixed;inset:0;z-index:28;display:none;align-items:flex-end;padding:10px;background:rgba(22,24,29,.25)}
 #mosheet.on{display:flex}#mosheet .rmcard{width:100%;padding:14px 14px 10px}
@@ -1761,3 +1762,7 @@ html,body,#s-plan{overscroll-behavior-x:none}
 .kchart .kv:not(.loose){border:1.5px solid #d3e0f2;box-sizing:border-box}
 .kchart .kv .kvt .kl{line-height:18px;height:18px;display:block}
 .kchart .kv.won .kvpt{font-size:12px;font-weight:800}
+.kchart .kvaddin{display:block;margin-top:0;padding-top:7px;height:18.7px;line-height:18.7px;box-sizing:content-box;font-size:13px;font-weight:800;color:#25528a}
+.kchart .kvaddin i{font-style:normal;font-weight:600;color:#c0392b}
+/* the chevron says nothing opens here: the year page only lights the months below */
+.kyear .kv .kchev{display:none}
