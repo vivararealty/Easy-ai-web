@@ -825,12 +825,12 @@
     if (calYear) { renderYear(); return; }
     const y = viewMonth.getFullYear(), m = viewMonth.getMonth(), td = today();
     if (calVis) { const mk = y + '-' + pad(m + 1); plan.view = 'month'; plan.at = selDay.slice(0, 7) === mk ? selDay : mk + '-01'; setFocus(); } else focusIds = null;
-    $('#c-month').innerHTML = esc(MON[m]) + ' ' + y + ' ' + '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+    $('#c-month').innerHTML = esc(MON[m]) + ' ' + y;
     $('#c-month').setAttribute('aria-label', 'Show the whole year');
     { const fold = !calOpen && !document.documentElement.classList.contains('wide'), sd0 = parse(selDay);
       $('#s-calendar').classList.toggle('folded', fold);
-      if (fold) { $('#c-month').innerHTML = esc(DOW[sd0.getDay()].slice(0, 3)) + ', ' + sd0.getDate() + ' ' + esc(MON3(sd0.getMonth())) + ' <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>'; $('#c-month').setAttribute('aria-label', 'Show the month'); }
-      const fb = $('#c-fold'); if (fb) fb.hidden = fold; }
+      if (fold) { $('#c-month').innerHTML = esc(DOW[sd0.getDay()].slice(0, 3)) + ', ' + sd0.getDate() + ' ' + esc(MON3(sd0.getMonth())); $('#c-month').setAttribute('aria-label', 'Show the month'); }
+      const fb = $('#c-fold'); if (fb) fb.hidden = true; }
     const first = new Date(y, m, 1), start = new Date(first);
     start.setDate(1 - first.getDay());
     const last = new Date(y, m + 1, 0);
@@ -1529,7 +1529,26 @@
   }
   window.addEventListener('beforeprint', () => { if (cur === 'plan' && plan.view === 'vision') vbPrintCopy(); });
   // two-finger swipe on a trackpad moves between the views too, like a finger swipe; on the board, pinch (or Ctrl + scroll) zooms
-  let wheelX = 0, wheelAt = 0, wheelLast = 0, wheelLock = false;
+  let wheelX = 0, wheelAt = 0, wheelLast = 0, wheelLock = false, wheelPrev = 0, wheelLow = 1e9, wheelDir = 0;
+  /** Reads a two-finger swipe: returns 1 or -1 once per swipe, else 0. The glide after the fingers lift is ignored,
+   *  but a new swipe is seen at once, even while the last glide is still running. */
+  function wheelStep(e) {
+    const now = e.timeStamp || Date.now(), gap = now - wheelLast, dx = e.deltaX * (e.deltaMode === 1 ? 16 : 1), ax = Math.abs(dx), dir = Math.sign(dx);
+    wheelLast = now;
+    if (wheelLock) {
+      wheelLow = Math.min(wheelLow, ax);
+      const fresh = gap > 120 || (dir && dir !== wheelDir) || (now - wheelAt > 180 && ax > 3 && ax > wheelLow * 2 && ax > wheelPrev * 1.4);
+      wheelPrev = ax;
+      if (!fresh) return 0;
+      wheelLock = false; wheelX = 0;
+    }
+    if (gap > 150 || (dir && Math.sign(wheelX) && dir !== Math.sign(wheelX))) wheelX = 0;
+    wheelX += dx; wheelPrev = ax;
+    if (Math.abs(wheelX) < 40) return 0;
+    const go = wheelX > 0 ? -1 : 1; // fingers to the left show what comes next, the way a page turns
+    wheelDir = Math.sign(wheelX); wheelX = 0; wheelAt = now; wheelLock = true; wheelLow = ax;
+    return go;
+  }
   /** A trackpad swipe off the year page: months on the calendar's days, days on a day's plan. */
   function wheelSwipeOther(e, go) {
     const t = e.target.closest ? e.target : document.body;
@@ -1547,13 +1566,7 @@
     if (cur !== 'plan') {
       if (!['today', 'calendar'].includes(cur) || Math.abs(e.deltaX) <= Math.abs(e.deltaY) * 1.2) return;
       e.preventDefault();
-      const now = e.timeStamp || Date.now(), gap = now - wheelLast;
-      wheelLast = now;
-      if (wheelLock) { if (gap < 250) return; wheelLock = false; } // one swipe, one move: wait for the glide to stop
-      if (gap > 300) wheelX = 0;
-      wheelX += e.deltaX * (e.deltaMode === 1 ? 16 : 1);
-      if (Math.abs(wheelX) < 50) return;
-      const go = wheelX > 0 ? 1 : -1; wheelX = 0; wheelAt = now; wheelLock = true;
+      const go = wheelStep(e); if (!go) return;
       if (cur === 'calendar' && !calOpen) { calOpen = true; renderCalendar(); return; }
       wheelSwipeOther(e, go);
       return;
@@ -1563,14 +1576,8 @@
     if (onBoard && vbZ > 1.001) return; // zoomed in: scrolling moves the page
     if (Math.abs(e.deltaX) <= Math.abs(e.deltaY) * 1.2) return;
     e.preventDefault();
-    const now = e.timeStamp || Date.now(), gap = now - wheelLast;
-    wheelLast = now;
-    if (wheelLock) { if (gap < 250) return; wheelLock = false; }
-    if (gap > 300) wheelX = 0;
-    wheelX += e.deltaX * (e.deltaMode === 1 ? 16 : 1);
-    if (Math.abs(wheelX) < 50) return;
-    const nv = swipeTo(wheelX > 0 ? 1 : -1);
-    wheelX = 0; wheelAt = now; wheelLock = true;
+    const go = wheelStep(e); if (!go) return;
+    const nv = swipeTo(go);
     if (nv) { planView(nv); scrollPlanTop(); }
   }, { passive: false });
   const sideGo = (go) => { const nv = swipeTo(go); if (nv) { planView(nv); scrollPlanTop(); } };
@@ -2717,6 +2724,7 @@
         <div class="sr"><div><div class="n">Swipe left on the year</div><div class="d">Opens your vision board</div></div></div>
         <div class="sr"><div><div class="n">Pull down on the calendar</div><div class="d">Shows the whole month (it starts on the day's list)</div></div></div>
         <div class="sr"><div><div class="n">Swipe left or right</div><div class="d">Opens the month, then moves between months and days</div></div></div>
+        <div class="sr"><div><div class="n">Push the month up</div><div class="d">Hides the month again</div></div></div>
       </div></section>
       ${lockSection()}
       ${installSection()}
@@ -2999,10 +3007,28 @@
     commit(editingOne ? 'Updated' : '', editingOne);
   }
   // ---------- swipe left/right: anywhere in the reminders area changes day, on the month grid changes month ----------
-  let pullY = null;
-  document.addEventListener('pointerdown', (e) => { pullY = cur === 'calendar' && !calOpen && e.target.closest('#s-calendar') && !e.target.closest('input,textarea,select') && ($('#s-calendar .scroll').scrollTop || 0) <= 0 ? e.clientY : null; }, true);
-  document.addEventListener('pointermove', (e) => { if (pullY != null && e.clientY - pullY > 70) { pullY = null; calOpen = true; renderCalendar(); } }, true);
-  document.addEventListener('pointerup', () => { pullY = null; }, true);
+  let pullY = null, pushY = null;
+  const calWide = () => document.documentElement.classList.contains('wide');
+  const foldCal = () => { calOpen = false; renderCalendar(); const sc = $('#s-calendar .scroll'); if (sc) sc.scrollTop = 0; };
+  document.addEventListener('pointerdown', (e) => {
+    const onCal = cur === 'calendar' && !calYear && !calWide() && e.target.closest('#s-calendar') && !e.target.closest('input,textarea,select');
+    pullY = onCal && !calOpen && ($('#s-calendar .scroll').scrollTop || 0) <= 0 ? e.clientY : null;
+    pushY = onCal && calOpen && e.target.closest('#c-grid,.calhead,.dows') ? e.clientY : null; // push the month up to hide it
+  }, true);
+  document.addEventListener('pointermove', (e) => {
+    if (pullY != null && e.clientY - pullY > 70) { pullY = null; calOpen = true; renderCalendar(); }
+    if (pushY != null && pushY - e.clientY > 70) { pushY = null; foldCal(); }
+  }, true);
+  document.addEventListener('pointerup', () => { pullY = pushY = null; }, true);
+  let pushW = 0, pushWAt = 0;
+  window.addEventListener('wheel', (e) => { // two fingers up over the month hides it again
+    if (cur !== 'calendar' || !calOpen || calYear || calWide() || Math.abs(e.deltaY) <= Math.abs(e.deltaX) || e.deltaY <= 0) return;
+    if (!(e.target.closest && e.target.closest('#c-grid,.calhead,.dows'))) return;
+    e.preventDefault();
+    if (e.timeStamp - pushWAt > 300) pushW = 0;
+    pushWAt = e.timeStamp; pushW += e.deltaY;
+    if (pushW > 40) { pushW = 0; foldCal(); }
+  }, { passive: false });
   let pullW = 0, pullWAt = 0;
   window.addEventListener('wheel', (e) => {
     if (cur !== 'calendar' || calOpen || Math.abs(e.deltaY) <= Math.abs(e.deltaX) || e.deltaY >= 0) return;
