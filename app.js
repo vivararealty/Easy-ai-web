@@ -74,6 +74,7 @@
       S.onboarded = !!o.onboarded;
       purgeTrash();
       dayGoalsToPriorities();
+      if (!S.settings.goalStars) { S.tasks.forEach((t) => { if (goalsOfTask(t, t.date).length) t.star = true; }); S.settings.goalStars = 1; }
     } catch (e) { /* keep defaults */ }
   }
   const WEB = !!N.isWeb;
@@ -832,7 +833,7 @@
       const k = ymd(dt);
       const n = openCount(k);
       const lit = calVis && focusIds && occList(k, k).some(({ t }) => focusIds.has(t.id));
-      const cls = ['day', dt.getMonth() !== m ? 'out' : '', k === td ? 'today' : '', k === selDay ? 'sel' : '', n && goalDay(k) ? 'gday' : '', lit ? 'flit' : ''].filter(Boolean).join(' ');
+      const cls = ['day', dt.getMonth() !== m ? 'out' : '', k === td ? 'today' : '', k === selDay ? 'sel' : '', calVis && n && goalDay(k) ? 'gday' : '', lit ? 'flit' : ''].filter(Boolean).join(' ');
       const mark = n >= 2 ? `<b class="cnt">${n}</b>` : n === 1 ? '<i></i>' : '';
       g += `<button class="${cls}" data-pick="${k}" aria-label="${dt.toDateString()}${n ? ', ' + n + (n === 1 ? ' reminder' : ' reminders') : ''}">${dt.getDate()}${mark}</button>`;
     }
@@ -2248,7 +2249,7 @@
   const weeks = (m) => smallerGoals(m.key, m.g.id).filter((w) => w.key[0] === 'w').sort((a, b) => a.key.localeCompare(b.key));
   const branch = (m, wl, cal) => `<div class="kbr">${wl.length ? '' : '<p class="kbnone">No week planned yet</p>'}${wl.map((w) => { const d = goalIsDone(w.key, w.g), on = cal && goalFilter === w.g.id; return `<button type="button" class="kb${d ? ' done' : ''}${on ? ' on' : ''}" ${cal && !on ? 'data-gfocus' : 'data-goal'}="${esc(w.g.id)}"><span class="kbd" aria-hidden="true">${d ? ICON_CHECK : ''}</span><span class="kbt">${esc(w.g.t)}</span><span class="kbw">${esc(wkName(w.key))}</span>${on ? `<span class="kbed" aria-hidden="true">${ICON_PEN}</span>` : ''}</button>`; }).join('')}<button type="button" class="kb kbadd" data-gwk="${esc(m.g.id)}">+ Add a week</button></div>`;
   const steps = (list, cal) => list.map((m) => { const set = msSet(m), d = goalIsDone(m.key, m.g), wl = weeks(m), open = cal ? !!goalFilter && (goalFilter === m.g.id || wl.some((w) => w.g.id === goalFilter)) : agOpen.has(m.g.id), dim = cal && goalFilter && !open;
-    return `<div class="km${set ? ' set' : ' unset'}${d ? ' done' : ''}${open ? ' open' : ''}${dim ? ' mut' : ''}"><div class="kmrow"><button type="button" class="kmh" ${cal ? 'data-gfocus' : 'data-agopen'}="${esc(m.g.id)}" aria-expanded="${open}">${underVis(m) ? `<span class="kmno" aria-label="Step ${msNo(m)}">${msNo(m)}</span>` : `<span class="kmf" aria-hidden="true">${ICON_FLAG.replace(/width="14" height="14"/, 'width="18" height="18"')}</span>`}<span class="kmt"><span class="kl km-mo">${esc(when(m))}</span><span class="kn">${esc(m.g.t)}</span></span><i class="kchev" aria-hidden="true"></i></button><button type="button" class="kmed" data-goal="${esc(m.g.id)}" aria-label="Edit ${esc(m.g.t)}">${ICON_PEN}</button></div>${open ? branch(m, wl, cal) : ''}</div>`; }).join('');
+    return `<div class="km${set ? ' set' : ' unset'}${d ? ' done' : ''}${open ? ' open' : ''}${dim ? ' mut' : ''}"><div class="kmrow"><button type="button" class="kmh" ${cal ? 'data-gfocus' : 'data-agopen'}="${esc(m.g.id)}" aria-expanded="${open}">${underVis(m) ? `<span class="kmno" aria-label="Step ${msNo(m)}">${msNo(m)}</span>` : `<span class="kmf" aria-hidden="true">${ICON_FLAG.replace(/width="14" height="14"/, 'width="18" height="18"')}</span>`}<span class="kmt"><span class="kn">${esc(m.g.t)} <span class="kmw">(${esc(when(m))})</span></span></span><i class="kchev" aria-hidden="true"></i></button><button type="button" class="kmed" data-goal="${esc(m.g.id)}" aria-label="Edit ${esc(m.g.t)}">${ICON_PEN}</button></div>${open ? branch(m, wl, cal) : ''}</div>`; }).join('');
   /** One vision as a chart: the vision, the finish line, then its numbered months. On the Year page a tap on the vision lights its months below. */
   function visBlock(v, yr, year) {
     const ms = smallerGoals(v.key, v.g.id).filter(isMilestone).sort((a, b) => (msNo(a) || 99) - (msNo(b) || 99));

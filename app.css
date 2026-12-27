@@ -1539,3 +1539,4 @@ html.dark .kvs{background:#22344d}
 .kyear{margin:4px 0 8px}.kyear .kv{transition:opacity .15s}.kyear .kv.mut{opacity:.3}
 .kyear .kv.on{box-shadow:0 0 0 2px #e0b84a inset}
 .kchart .kvadd{margin:8px 0 2px 20px}
+.kchart .kmw{font-size:13px;font-weight:500;color:var(--mute);white-space:nowrap}.kchart .km.done .kmw{text-decoration:none}.kchart .km.open .kn{font-size:18px}
