@@ -1634,3 +1634,57 @@ html.dark .gbtn{background:#131314;color:#e3e3e3;border-color:#8e918f}
 #set-body > .sec.fold{margin:0 0 8px!important;padding:0!important}#set-body > .sec.fold + .sec.fold{margin-top:0!important}
 #set-body{gap:8px}#set-body > .sec.fold{margin:0!important}
 #wksheet .wkrem{padding:4px 12px!important;min-height:0}#wksheet .wkrem input#wk-what{height:38px;min-height:0;margin:0;padding:0;border:0;box-shadow:none;background:none}
+#c-grid,#c-grid *{touch-action:manipulation;-webkit-user-select:none;user-select:none}
+.kchart .km.mut:hover,.kchart .kv.mut:hover{opacity:.85}
+.kchart .kvadd2{margin:10px 0 2px}
+#vsheet .vsmini{margin:2px 0 12px}#vsheet .vsmini small{display:block;font-size:12px;font-weight:700;color:var(--mute)}#vsheet .vsmini b{font-size:20px}
+#sheet,#movesheet{z-index:30}
+
+/* progress that reads at a glance */
+.kchart .kvp{display:inline-block;vertical-align:middle;height:7px;width:150px;max-width:55%;margin:8px 8px 0 0;border-radius:4px;background:#d6e5da;overflow:hidden}
+.kchart .kvp b{display:block;height:100%;background:#2e7d43;border-radius:4px}
+.kchart .kvpt{display:inline-block;vertical-align:middle;margin-top:8px;font-size:12px;font-weight:700;color:#2e7d43}
+.kchart .kvp.done{display:inline-block;height:auto;width:auto;max-width:none;background:none;font-size:13px;font-weight:800;color:#b8860b;margin-top:6px}
+/* reached: confetti stays on it */
+.kchart .km,.kchart .kv,.kchart .kb,#goalsheet .gsheet{position:relative}
+.kchart .km.done,.kchart .kv.won,.kchart .kb.done{background-image:url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='90'%3E%3Cg opacity='.5'%3E%3Crect x='8' y='10' width='6' height='10' rx='1.5' fill='%232e7d43' transform='rotate(25 11 15)'/%3E%3Crect x='40' y='60' width='6' height='10' rx='1.5' fill='%23e0a100' transform='rotate(-30 43 65)'/%3E%3Crect x='70' y='18' width='5' height='9' rx='1.5' fill='%232b5fa8' transform='rotate(60 72 22)'/%3E%3Crect x='104' y='52' width='6' height='10' rx='1.5' fill='%23c0392b' transform='rotate(15 107 57)'/%3E%3Crect x='136' y='14' width='6' height='10' rx='1.5' fill='%237fb8e6' transform='rotate(-45 139 19)'/%3E%3Ccircle cx='26' cy='72' r='2.5' fill='%23e0a100'/%3E%3Ccircle cx='92' cy='80' r='2.5' fill='%232e7d43'/%3E%3Ccircle cx='150' cy='70' r='2.5' fill='%232b5fa8'/%3E%3Ccircle cx='56' cy='34' r='2' fill='%23c0392b'/%3E%3Crect x='120' y='34' width='5' height='8' rx='1.5' fill='%232e7d43' transform='rotate(-20 122 38)'/%3E%3C/g%3E%3C/svg%3E");background-size:160px 90px;background-repeat:repeat}
+.kchart .km.done .kn,.kchart .kb.done .kbt{text-decoration:none;color:var(--ink)}
+.kchart .km.done .kmno{background:#2e7d43}
+.kchart .kv.won{background-color:#fff8e6}
+.kchart .kb.done{border-radius:10px;background-color:#eef7f0}
+.confetti i{top:-20px}
+@keyframes cfall{0%{transform:translate(0,0) rotate(0)}100%{transform:translate(var(--dx),105vh) rotate(var(--r));opacity:.9}}
+
+/* weeks read as reminders: a square box and the star, like a reminder row */
+.kchart .kbd{border-radius:5px!important;border:2px solid var(--ink)!important;width:16px!important;height:16px!important;background:none}
+.kchart .kb.done .kbd{background:#2e7d43!important;border-color:#2e7d43!important}
+.kchart .kbs{flex:none;display:grid;place-items:center;color:#e0a100}.kchart .kbs svg{width:13px;height:13px;fill:#e0a100}
+.kchart .kbadd .kbnone{font-style:normal;margin-left:8px;font-size:12px;font-weight:500;color:#c0392b;opacity:.75}
+.kchart .kmno svg{width:16px;height:16px}
+.kchart .km.done .kmno{background:#2e7d43;color:#fff}
+.kchart .km.done .kn{text-decoration:none}
+/* the week card names its reminder */
+#goalsheet .grem{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 12px;margin:4px 0 10px;border-radius:12px;background:var(--soft,#f1f3f7)}
+#goalsheet .grbox{flex:none;width:18px;height:18px;border:2px solid var(--ink);border-radius:5px;display:grid;place-items:center;color:#fff}
+#goalsheet .grbox.on{background:#2e7d43;border-color:#2e7d43}#goalsheet .grbox svg{width:12px;height:12px}
+#goalsheet .grstar svg{width:14px;height:14px;fill:#e0a100;color:#e0a100}
+#goalsheet .grt{font-weight:700;font-size:15px}
+#goalsheet .grem small{flex-basis:100%;margin-left:42px;margin-top:-4px;font-size:11px;color:var(--faint)}
+/* a lit vision: the others step aside and its months come right up */
+.kyear.lit .kv.mut,.glist.lit > .gset{display:none}
+
+#mosheet{position:fixed;inset:0;z-index:28;display:none;align-items:flex-end;padding:10px;background:rgba(22,24,29,.25)}
+#mosheet.on{display:flex}#mosheet .rmcard{width:100%;padding:14px 14px 10px}
+@media (min-width:900px){html.web #mosheet{align-items:center;justify-content:center}html.web #mosheet .rmcard{max-width:460px}}
+#mosheet .wkl{display:block;margin:12px 2px 6px;font-size:12px;font-weight:700;color:var(--mute)}
+#mosheet .vmonths{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+#mosheet .vmonths button,#mosheet .movis button{min-height:40px;border-radius:12px;background:var(--soft,#f1f3f7);font-weight:700;color:var(--ink);border:2px solid transparent}
+#mosheet .vmonths button.on,#mosheet .movis button.on{background:#eaf4ec;border-color:#2e7d43;color:#1d5e2e}
+#mosheet .movis{display:flex;flex-wrap:wrap;gap:6px}#mosheet .movis button{padding:0 14px}
+#mosheet .awb{margin-top:14px}
+#allsheet .agadd{display:flex;gap:8px;margin:14px 0 6px}#allsheet .agadd .addbtn{flex:1;margin:0}
+.kchart .kvnone{margin:10px 0 2px 20px}
+.kchart .kbn2{margin:4px 0}
+#wksheet.free #wk-for{font-size:16px}
+#allsheet .agadd .addbtn{text-align:center;justify-content:center;display:flex;align-items:center}
+html,body,#s-plan{overscroll-behavior-x:none}
