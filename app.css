@@ -1765,3 +1765,12 @@ html,body,#s-plan{overscroll-behavior-x:none}
 .kchart .kvaddin{display:block;margin-top:0;padding-top:7px;height:18.7px;line-height:18.7px;box-sizing:content-box;font-size:13px;font-weight:800;color:#25528a}
 .kchart .kvaddin i{font-style:normal;font-weight:600;color:#c0392b}
 .kyear .kv.on{box-shadow:none}
+/* Months, bird's eye: one compact row per month — the month on the left, its goals beside it */
+.ygrid{grid-template-columns:1fr;gap:5px}
+.ytile{flex-direction:row;align-items:baseline;gap:10px;min-height:0;padding:8px 12px;border-radius:11px}
+.ytile b{flex:none;width:34px;font-size:14px}
+.ytile .yml{flex:1;min-width:0;font-size:13px;line-height:1.35;-webkit-line-clamp:2}
+.ytile > span,.ytile > small{font-size:12px}
+.ytile .fring{top:50%;transform:translateY(-50%);right:10px}
+.ytile .fring svg{width:16px;height:16px}
+.ytile.fhas .yml{padding-right:22px}

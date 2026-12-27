@@ -2157,7 +2157,7 @@
     editGoals((G) => { G[key] = (G[key] || []).concat([{ id: nid, t: v, done: false, links: [], up: [...goalUp] }]); });
     goalReminder(key, nid);
     if (/^[ms]/.test(key)) askWeekly(nid);
-    if (key[0] === 'y' && cur === 'plan') { agOpen.add(nid); renderPlan(); toast('Vision added. Now add its first month'); }
+    if (key[0] === 'y' && cur === 'plan') { goalFilter = nid; renderPlan(); toast('Vision added. Now add its first month'); }
   }
   function findGoal(id) {
     for (const [key, list] of Object.entries(goalsMap())) { const g = list.find((x) => x.id === id); if (g) return { key, g }; }
@@ -2256,7 +2256,7 @@
     let out = own[0] === 'y' ? '<div class="ysech"><p class="ysec">Visions <span>· for the year</span></p><button type="button" class="allg" data-allgoals="1" aria-label="See all visions, months and weeks">See all</button></div>' : '';
     if (own[0] === 'y' && !list.some(({ key, g }) => goalEdit === key + '|' + g.id)) {
       const fg = goalFilter && findGoal(goalFilter), lit = !!fg && list.some(({ g }) => g.id === goalFilter || goalsAbove(fg.g).has(g.id));
-      out += `<div class="kchart kyear${lit ? ' lit' : ''}">${list.map(({ g }) => visBlock({ key: own, g }, own.slice(2), false)).join('')}</div>`;
+      out += `<div class="kchart kyear${lit ? ' lit' : ''}">${list.map(({ g }) => visBlock({ key: own, g }, own.slice(2), true)).join('')}</div>`;
       if (goalEdit === own + '|new') out += `<div class="kchart kyear"><div class="kv knew"><div class="kvrow"><span class="kvs kvno" aria-hidden="true">${list.length + 1}</span><span class="kvt"><span class="kl">My vision ${list.length + 1} for ${own.slice(2)}</span><input id="p-goalin" class="kvin" aria-label="Vision ${list.length + 1}" maxlength="120" placeholder="Name your vision" enterkeyhint="done" autocomplete="off"></span></div><div class="gacts"><button id="p-goalcancel">Cancel</button><button class="gsave" id="p-goalsave">Add vision</button></div></div></div>`;
       else if (goalPeriod(own)[1] >= today()) out += `<button class="gset${list.length ? ' slim' : ''}" id="p-goaladd">${list.length ? '+ Add another vision' : '+ Add a vision'}</button>`;
       return `<div class="glist${lit ? ' lit' : ''}">${out}</div>`;
@@ -2472,6 +2472,8 @@
     if ($('#allsheet').classList.contains('on')) renderAllGoals();
     toast('Deleted all visions, months and weeks. Reminders stay', true);
   }
+  /** Tapping a lit month again steps back to its vision; a lit vision closes. */
+  function focusParent(id) { const f = findGoal(id); if (!f || f.key[0] === 'y' || f.g.vb) return null; const up = (f.g.up || []).map(findGoal).find((x) => x && (x.key[0] === 'y' || x.g.vb || /^[ms]/.test(x.key))); return up ? up.g.id : null; }
   function addMonthFor(id) { const f = findGoal(id); if (!f) return; if (goalPeriod(f.key)[1] < today()) { toast('That year has passed'); return; } openMonthSheet(goalPeriod(f.key)[1].slice(0, 4)); moS.vis = f.g.id; renderMonthSheet(); }
   function visBlock(v, yr, year) {
     const ms = smallerGoals(v.key, v.g.id).filter(isMilestone).sort((a, b) => (msNo(a) || 99) - (msNo(b) || 99));
@@ -2483,7 +2485,7 @@
       ? `<span class="kvaddin" data-agnewm="${esc(v.g.id)}" role="button">+ Monthly reminders <i>(none yet)</i></span>` // same line, same height
       : `<span class="kvp${all ? ' full' : ''}"><b style="width:${all ? 100 : pc ? Math.max(4, pc) : 0}%"></b></span><span class="kvpt">${pc}%</span>`;
     const head = `<div class="kvrow"><button type="button" class="kvh" ${year ? 'data-gfocus' : 'data-agopen'}="${esc(v.g.id)}" aria-expanded="${on}"><span class="kvs kvno${all ? ' won' : ''}${ms.length ? '' : ' nomo'}" aria-hidden="true">${n || ICON_SUN}</span><span class="kvt"><span class="kl${all ? ' kcg' : ''}">${all ? 'Congratulations!' : 'My vision for ' + yr}</span><span class="kn big">${esc(v.g.t)}</span>${prog}</span><i class="kchev" aria-hidden="true"></i></button><button type="button" class="kmed" data-goal="${esc(v.g.id)}" aria-label="Edit ${esc(v.g.t)}">${ICON_PEN}</button></div>`;
-    return `<div class="kv${on ? ' on open' : ''}${dim ? ' mut' : ''}${all ? ' won' : ''}${ms.length ? '' : ' nomo'}">${head}${!on || year ? '' : ms.length ? steps(ms, year) : `<button type="button" class="kb kbadd kvadd3" data-agnewm="${esc(v.g.id)}">+ Monthly reminders <i class="kbnone">(none yet)</i></button>`}</div>`;
+    return `<div class="kv${on ? ' on open' : ''}${dim ? ' mut' : ''}${all ? ' won' : ''}${ms.length ? '' : ' nomo'}">${head}${!on ? '' : ms.length ? steps(ms, year) : year ? '' : `<button type="button" class="kb kbadd kvadd3" data-agnewm="${esc(v.g.id)}">+ Monthly reminders <i class="kbnone">(none yet)</i></button>`}</div>`;
   }
   function renderAllGoals() {
     // See all means all: every year that has a vision, month or week, oldest first
@@ -4739,7 +4741,7 @@ ${planForAI()}`;
     if (ds.gdots) { goalMenu = goalMenu === ds.gdots ? null : ds.gdots; renderPlan(); return; }
     if (ds.spanup) { const on = !spanUp.has(ds.spanup); if (on) spanUp.add(ds.spanup); else spanUp.delete(ds.spanup); renderSpan(); return; }
     if (ds.gvb) { const f = findGoal(ds.gvb); if (f) setVision(ds.gvb, !f.g.vb); return; }
-    if (ds.gfocus) { goalMenu = null; goalFilter = goalFilter === ds.gfocus ? null : ds.gfocus; goalEdit = null; msForm = false; wkForm = null; msOpen = null; renderPlan(); return; }
+    if (ds.gfocus) { goalMenu = null; goalFilter = goalFilter === ds.gfocus ? focusParent(ds.gfocus) : ds.gfocus; goalEdit = null; msForm = false; wkForm = null; msOpen = null; renderPlan(); return; }
     if (ds.gedit) {
       const f = findGoal(ds.gedit);
       if (!f) return;
