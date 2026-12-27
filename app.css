@@ -1729,3 +1729,35 @@ html,body,#s-plan{overscroll-behavior-x:none}
 #c-fold[hidden]{display:none!important}
 #s-calendar .calhead h1 .monthbtn{white-space:nowrap}
 #s-calendar .cfold{width:40px;height:40px;min-width:0;margin-right:6px}
+/* a reached vision is green, like everything else that is done */
+.kchart .kvno.won,.kchart .kv.won .kvno{background:#1f9d55;color:#fff}
+.kchart .kv.won{background:linear-gradient(180deg,#f1faf3,#e3f4e8);border:1.5px solid #9fd5b0}
+.kchart .kvp.done{color:#1f7a3a}
+/* a vision with no month set yet: a soft red, so it is plain something is missing */
+.kchart .kv.nomo{background:linear-gradient(180deg,#fdf2f1,#fae6e4);border:1.5px solid #eebcb6}
+.kchart .kvno.nomo{color:#c0392b}
+
+/* a reached vision on the board: the same calm confetti in its corner, and a green label */
+.vb-photo.won::after{content:"";position:absolute;top:auto;bottom:14mm;right:2mm;width:30mm;height:15mm;background:url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='48'%3E%3Crect x='60' y='4' width='4' height='10' rx='1.5' fill='%23e0a100' transform='rotate(25 62 9)'/%3E%3Crect x='80' y='12' width='4' height='10' rx='1.5' fill='%232e7d43' transform='rotate(-30 82 17)'/%3E%3Crect x='46' y='20' width='3.5' height='9' rx='1.5' fill='%232b5fa8' transform='rotate(60 48 24)'/%3E%3Crect x='70' y='30' width='3.5' height='9' rx='1.5' fill='%23c0392b' transform='rotate(-15 72 34)'/%3E%3Crect x='30' y='6' width='3.5' height='8' rx='1.5' fill='%237fb8e6' transform='rotate(40 32 10)'/%3E%3Crect x='88' y='32' width='3.5' height='8' rx='1.5' fill='%23e0a100' transform='rotate(70 90 36)'/%3E%3Ccircle cx='74' cy='8' r='2' fill='%23c0392b'/%3E%3Ccircle cx='38' cy='30' r='1.8' fill='%23e0a100'/%3E%3Ccircle cx='90' cy='4' r='1.6' fill='%232b5fa8'/%3E%3Ccircle cx='56' cy='40' r='1.8' fill='%232e7d43'/%3E%3Ccircle cx='18' cy='16' r='1.5' fill='%232e7d43'/%3E%3Ccircle cx='84' cy='44' r='1.6' fill='%237fb8e6'/%3E%3C/svg%3E") no-repeat right top/contain;pointer-events:none;z-index:3}
+.vb-photo.won .vbl-p b{color:#1f7a3a}
+.vb-photo.won .vbl-bar i{background:#1f9d55}
+.vb-photo.won.nophoto{background:#e6f4ea}
+.vb-photo.won .vbl{background:#f1faf3}
+.vb-photo.won .vbl-p b svg{color:#1f7a3a;stroke:#1f7a3a}
+/* the star sheet: one calm list, the time in small brackets */
+.ptree.flat .uprow{padding-top:10px;padding-bottom:10px}
+.ptree.flat .upt{font-weight:700}
+.ptree.flat .uptag{font-weight:500;font-size:13px;color:var(--muted,#6b7280);margin-left:2px;white-space:nowrap}
+#gp-title{font-size:17px}
+.ptree.flat .upt small.uptag{display:inline;color:var(--mute)}
+/* uniform vision cards: same lines, same height; the label turns green when reached */
+.kchart .kl.kcg{color:#1f7a3a;font-weight:800}
+.kchart .kv.nomo .kvpt{color:#c0392b}
+.kchart .kvno{color:#25528a}
+.kchart .kvno.nomo{color:#c0392b}
+/* a priority in the brief carries its star in place of the dot */
+.bl li.st::before{content:'★';width:auto;height:auto;background:none;border-radius:0;color:#e0a100;font-size:15px;line-height:1;top:.42em;left:0}
+.bl li.st{padding-left:22px}
+.kchart .kv:not(.loose){border:1.5px solid #d3e0f2;box-sizing:border-box}
+.kchart .kv .kvt .kl{line-height:18px;height:18px;display:block}
+.kchart .kv.won .kvpt{font-size:12px;font-weight:800}

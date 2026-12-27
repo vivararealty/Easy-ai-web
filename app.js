@@ -359,7 +359,7 @@
     const list = opt.rest ? all.filter((t) => !t.star) : all, left = list.filter((t) => !isDone(t, d)), done = list.filter((t) => isDone(t, d));
     const body = [], sections = [];
     let todaySec = false;
-    const addSec = (title, tl, noTime, day) => sections.push({ title, items: tl.slice(0, 8).map((t) => ({ time: t.time && !noTime ? fmt12(t.time) : '', label: short(t.title), done: !!day && isDone(t, day) })), more: Math.max(0, tl.length - 8) });
+    const addSec = (title, tl, noTime, day) => sections.push({ title, items: tl.slice(0, 8).map((t) => ({ time: t.time && !noTime ? fmt12(t.time) : '', label: short(t.title), done: !!day && isDone(t, day), star: !!t.star })), more: Math.max(0, tl.length - 8) });
     const addLine = (text) => sections.push({ text });
     // Priorities: starred reminders come first, and the rest only if you want it
     if (!opt.rest && stars.length) {
@@ -464,7 +464,7 @@
   // On screen the brief is a list: "Today completed", "Tomorrow's schedule"... with "9am: Express View" rows.
   function briefHtml(b) {
     const secs = b.sections.map((s) => s.text ? `<p class="bl-t">${esc(s.text)}</p>`
-      : `<div class="bl"><h4>${esc(s.title)}</h4><ul>${s.items.map((i) => `<li${i.done ? ' class="dn"' : ''}>${i.time ? `<b>${esc(i.time)}:</b> ` : ''}${esc(i.label)}${i.done ? ' ✓' : ''}</li>`).join('')}${s.more ? `<li>and ${s.more} more</li>` : ''}</ul></div>`).join('');
+      : `<div class="bl"><h4>${esc(s.title)}</h4><ul>${s.items.map((i) => `<li class="${i.done ? 'dn' : ''}${i.star ? ' st' : ''}">${i.time ? `<b>${esc(i.time)}:</b> ` : ''}${esc(i.label)}${i.done ? ' ✓' : ''}</li>`).join('')}${s.more ? `<li>and ${s.more} more</li>` : ''}</ul></div>`).join('');
     return (b.todaySec ? '' : `<p class="h">${esc(b.screenHead || b.head)}</p>`) + secs + (b.q ? `<p class="q">${esc(b.q)}</p>` : '');
   }
   /** Builds the brief, first asking Claude for short names when there are long titles. */
@@ -725,25 +725,41 @@
   const GET_LINK = SITE + 'get/';
   let update = null, updChecked = 0;
   function appVersion() { try { return Number(N.appVersion ? N.appVersion() : 0) || 0; } catch (e) { return 0; } }
-  function checkUpdate() {
-    if (WEB || !appVersion() || Date.now() - updChecked < 3 * 3600e3) return;
+  const webVersion = () => { try { return Number(N.webVersion ? N.webVersion() : 0) || appVersion(); } catch (e) { return appVersion(); } };
+  /** Looks on the website for a newer version. New screens need only a reload; a new app installs from inside. */
+  function checkUpdate(force) {
+    if (WEB || !appVersion() || (!force && Date.now() - updChecked < 3600e3)) return;
     updChecked = Date.now();
     fetch(SITE + 'version.json?t=' + Date.now(), { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((v) => {
-      update = v && Number(v.code) > appVersion() ? { code: Number(v.code), name: String(v.name || ''), url: SITE + (v.apk || 'EasyAI.apk') } : null;
+      update = null;
+      if (v) {
+        const name = String(v.version || v.name || ''), app = appVersion(), minN = Number(v.minNative) || Number(v.code) || 0;
+        if (Number(v.code) > app && minN > app) update = { kind: 'apk', code: Number(v.code), name, url: SITE + (v.apk || 'EasyAI.apk') };
+        else if (v.webZip && N.webUpdate && Number(v.web || v.code) > webVersion()) update = { kind: 'web', code: Number(v.web || v.code), name, url: SITE + v.webZip + '?v=' + (v.web || v.code) };
+      }
       renderSetupCard();
       if (cur === 'settings') renderSettings();
     }).catch(() => { updChecked = 0; });
   }
+  let updBusy = false;
   function startUpdate() {
-    if (!update) return;
-    openLink(update.url);
-    toast('Downloading. When it finishes, open the file and tap Install');
+    if (!update || updBusy) return;
+    if (update.kind === 'web') { updBusy = true; renderSetupCard(); try { N.webUpdate(update.url, update.code); } catch (e) { updBusy = false; } return; }
+    let r = ''; try { r = N.apkUpdate ? N.apkUpdate(update.url) : 'old'; } catch (e) { r = 'old'; }
+    if (r === 'old') { openLink(update.url); toast('Downloading. When it finishes, open the file and tap Install'); return; }
+    if (r === 'allow') { toast('Allow Easy AI to update itself, then come back and tap Update'); return; }
+    updBusy = true; renderSetupCard();
+  }
+  function onUpdate(kind, ok) {
+    updBusy = false;
+    if (!ok) toast("Couldn't update. Check the internet and try again");
+    renderSetupCard();
   }
   function renderSetupCard() {
     readPerms();
     const missing = ['notifications', 'exactAlarm', 'fullScreen'].filter((k) => perms[k] === false);
     let later = 0; try { later = Number(localStorage.getItem('easyai-updlater')) || 0; } catch (e) { }
-    const upd = update && Date.now() > later ? `<div class="setup upd"><div><b>Easy AI ${esc(update.name)} is ready</b><span>Tap Update. When it has downloaded, open it and tap Install.</span></div><button class="go" id="t-update">Update</button><button class="updx" id="t-updlater" aria-label="Not now"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>` : '';
+    const upd = update && Date.now() > later ? `<div class="setup upd"><div><b>${updBusy ? 'Updating…' : 'A new version is ready'}</b><span>${updBusy ? 'One moment' : update.kind === 'web' ? 'Tap Update. It takes a second' : 'Tap Update. Easy AI installs it'}</span></div><button class="go" id="t-update">Update</button><button class="updx" id="t-updlater" aria-label="Not now"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>` : '';
     $('#t-setup').innerHTML = upd + (missing.length ? `<div class="setup"><div><b>Let Easy AI ring you</b><span>${missing.length === 1 ? 'One setting needs' : missing.length + ' settings need'} turning on so alarms can ring.</span></div><button class="go" id="t-fix">Set up</button></div>` : '');
   }
 
@@ -1389,7 +1405,7 @@
           return B(`vb-card ${img ? 'over' : st} ${size}`, `data-vbword="${key}"`, 'Words: ' + vbWord(y, key), pos, `${img ? `<img src="${img}" alt="">` : ''}<span class="vbw">${vbText(vbWord(y, key))}</span>${vbTape(p)}`);
         }
         const img = vbImg[x.g.id];
-        return B(`vb-photo ${size}${img ? '' : ' nophoto'}`, `data-vbtile="${esc(x.g.id)}"`, `${x.g.t}, ${x.done ? 'reached' : x.pct + ' percent'}. ${img ? 'Photo options' : 'Add a photo'}`, pos,
+        return B(`vb-photo ${size}${img ? '' : ' nophoto'}${x.done ? ' won' : ''}`, `data-vbtile="${esc(x.g.id)}"`, `${x.g.t}, ${x.done ? 'reached' : x.pct + ' percent'}. ${img ? 'Photo options' : 'Add a photo'}`, pos,
           `${img ? `<img src="${img}" alt="">` : add}<span class="vbl"><span class="vbl-t">${esc(x.g.t)}</span><span class="vbl-p"><span class="vbl-bar"><i style="width:${x.pct}%"></i></span><b>${x.done ? ICON_CHECK + 'Reached' : x.pct + '%'}</b></span></span>${vbTape(p)}`);
       }
       if (p.k === 'stmt') return B(`vb-stmt${p.wide ? ' wide' : ''}`, 'data-vbword="motto"', 'Your words for the year', pos,
@@ -1567,7 +1583,6 @@
       if (!['today', 'calendar'].includes(cur) || Math.abs(e.deltaX) <= Math.abs(e.deltaY) * 1.2) return;
       e.preventDefault();
       const go = wheelStep(e); if (!go) return;
-      if (cur === 'calendar' && !calOpen) { calOpen = true; renderCalendar(); return; }
       wheelSwipeOther(e, go);
       return;
     }
@@ -2313,15 +2328,13 @@
     return seen;
   }
   /** Goals to choose from: this week's, then the month's, then the year's. */
+  /** One plain list, months first, then weeks, then visions: each name with its time in small brackets. */
   function pickTree(list, on, attr, val) {
-    const td = today(), kind = (x) => (x.key[0] === 's' ? (x.g.vb ? 'y' : 'm') : x.key[0]);
-    return '<div class="ptree">' + ['w', 'm', 'y'].map((k) => {
-      const part = list.filter((x) => kind(x) === k);
-      return part.length ? `<b class="ttl">${{ w: part.length > 1 ? 'Weeks' : 'Week', m: part.length > 1 ? 'Months' : 'Month', y: part.length > 1 ? 'Visions' : 'Vision' }[k]}</b>` + part.map(({ key, g }, i) => {
-        const now = key[0] !== 's' && inGoal(key, td);
-        return `<button type="button" class="uprow" ${attr}="${esc(val ? val(part[i]) : g.id)}" data-gid="${esc(g.id)}" role="checkbox" aria-checked="${!!on(g.id)}"><span class="sbox">${ICON_CHECK}</span><span class="upt">${kind(part[i]) === 'm' ? msNum(part[i]) : ''}${esc(g.t)}</span>${now ? '' : `<small>${esc(goalKeyLabel(key))}</small>`}</button>`;
-      }).join('') : '';
-    }).join('') + '</div>';
+    const kind = (x) => (x.key[0] === 's' ? (x.g.vb ? 'y' : 'm') : x.key[0]);
+    const rank = { m: 0, w: 1, y: 2 };
+    const rows = list.map((x, i) => ({ x, i, k: kind(x) })).sort((p, q) => rank[p.k] - rank[q.k] || p.x.key.localeCompare(q.x.key) || p.i - q.i);
+    const tag = (x, k) => k === 'y' ? 'vision' : k === 'w' ? wkName(x.key) : goalKeyLabel(x.key).replace(/ \d{4}$/, '');
+    return '<div class="ptree flat">' + rows.map(({ x, k }) => `<button type="button" class="uprow" ${attr}="${esc(val ? val(x) : x.g.id)}" data-gid="${esc(x.g.id)}" role="checkbox" aria-checked="${!!on(x.g.id)}"><span class="sbox">${ICON_CHECK}</span><span class="upt">${k === 'm' ? msNum(x) : ''}${esc(x.g.t)} <small class="uptag">(${esc(tag(x, k))})</small></span></button>`).join('') + '</div>';
   }
   const upRows = (list, on, attr) => pickTree(list, on, attr);
   function sayReached(before) {
@@ -2399,9 +2412,11 @@
     const ms = smallerGoals(v.key, v.g.id).filter(isMilestone).sort((a, b) => (msNo(a) || 99) - (msNo(b) || 99));
     const inside = year && !!goalFilter && ms.some((m) => m.g.id === goalFilter || smallerGoals(m.key, m.g.id).some((w) => w.g.id === goalFilter)), on = year ? goalFilter === v.g.id || inside : agOpen.has(v.g.id), dim = year && goalFilter && !on, n = visNo(v);
     const nd = ms.filter((m) => goalIsDone(m.key, m.g)).length, all = ms.length && nd === ms.length;
-    const prog = ms.length ? (all ? '<span class="kvp full"><b style="width:100%"></b></span><span class="kvpt">100%</span><span class="kvcg">Congratulations!</span>' : `<span class="kvp"><b style="width:${Math.max(4, Math.round(100 * nd / ms.length))}%"></b></span><span class="kvpt">${Math.round(100 * nd / ms.length)}%</span>`) : '';
-    const head = `<div class="kvrow"><button type="button" class="kvh" ${year ? 'data-gfocus' : 'data-agopen'}="${esc(v.g.id)}" aria-expanded="${on}"><span class="kvs kvno${all ? ' won' : ''}" aria-hidden="true">${n || ICON_SUN}</span><span class="kvt"><span class="kl">My vision for ${yr}</span><span class="kn big">${esc(v.g.t)}</span>${prog}</span><i class="kchev" aria-hidden="true"></i></button><button type="button" class="kmed" data-goal="${esc(v.g.id)}" aria-label="Edit ${esc(v.g.t)}">${ICON_PEN}</button></div>`;
-    return `<div class="kv${on ? ' on open' : ''}${dim ? ' mut' : ''}${all ? ' won' : ''}">${head}${!on ? '' : ms.length ? steps(ms, year) : `<button type="button" class="kb kbadd kvadd3" data-agnewm="${esc(v.g.id)}">+ Monthly reminders <i class="kbnone">(none yet)</i></button>`}</div>`;
+    // every card has the same three lines: label, name, bar. Reached: the label says Congratulations
+    const pc = ms.length ? Math.round(100 * nd / ms.length) : 0;
+    const prog = `<span class="kvp${all ? ' full' : ''}"><b style="width:${all ? 100 : pc ? Math.max(4, pc) : 0}%"></b></span><span class="kvpt">${pc}%</span>`;
+    const head = `<div class="kvrow"><button type="button" class="kvh" ${year ? 'data-gfocus' : 'data-agopen'}="${esc(v.g.id)}" aria-expanded="${on}"><span class="kvs kvno${all ? ' won' : ''}${ms.length ? '' : ' nomo'}" aria-hidden="true">${n || ICON_SUN}</span><span class="kvt"><span class="kl${all ? ' kcg' : ''}">${all ? 'Congratulations!' : 'My vision for ' + yr}</span><span class="kn big">${esc(v.g.t)}</span>${prog}</span><i class="kchev" aria-hidden="true"></i></button><button type="button" class="kmed" data-goal="${esc(v.g.id)}" aria-label="Edit ${esc(v.g.t)}">${ICON_PEN}</button></div>`;
+    return `<div class="kv${on ? ' on open' : ''}${dim ? ' mut' : ''}${all ? ' won' : ''}${ms.length ? '' : ' nomo'}">${head}${!on ? '' : ms.length ? steps(ms, year) : `<button type="button" class="kb kbadd kvadd3" data-agnewm="${esc(v.g.id)}">+ Monthly reminders <i class="kbnone">(none yet)</i></button>`}</div>`;
   }
   function renderAllGoals() {
     const y = cur === 'plan' && plan.at ? plan.at.slice(0, 4) : String(viewMonth.getFullYear()), ys = [y];
@@ -2558,7 +2573,7 @@
     }
     const t = pickFor && findTask(pickFor.id);
     if (!t) return;
-    $('#gp-title').textContent = pickFor.starred ? 'Which goal is “' + t.title + '” for?' : 'Add “' + t.title + '” to…';
+    $('#gp-title').textContent = '“' + t.title + '” helps achieve';
     const choices = goalsForDay(pickFor.day), linked = new Set(choices.filter((x) => (x.g.links || []).includes(t.id)).map((x) => x.g.id));
     $('#gp-list').innerHTML = pickTree(choices, (id) => linked.has(id), 'data-gpick', (x) => x.key + '|' + x.g.id);
   }
@@ -2645,10 +2660,25 @@
 
   // ---------- settings ----------
 
-  const CHIMES = [['chime_soft_glass', 'Soft Glass · calm'], ['chime_velvet', 'Velvet · calm'], ['chime_singing_bowl', 'Singing Bowl · calm'], ['chime_morning_dew', 'Morning Dew · bright'], ['chime_bright_steps', 'Bright Steps · energetic'], ['chime_sparkle', 'Sparkle · energetic'], ['default', 'Phone alarm sound']];
+  const CHIMES = [['chime_cabin', 'Cabin · short, low'], ['chime_leather', 'Leather · short, low'], ['chime_dusk', 'Dusk · short, low'], ['chime_soft_glass', 'Soft Glass · calm'], ['chime_velvet', 'Velvet · calm'], ['chime_singing_bowl', 'Singing Bowl · calm'], ['chime_morning_dew', 'Morning Dew · bright'], ['chime_bright_steps', 'Bright Steps · energetic'], ['chime_sparkle', 'Sparkle · energetic'], ['default', 'Phone alarm sound']];
   const RINGS = [['ring_sunrise', 'Sunrise · calm'], ['ring_velvet', 'Velvet · calm'], ['ring_zen', 'Zen · calm'], ['ring_lagoon', 'Lagoon · easy'], ['ring_lift', 'Lift · energetic'], ['default', 'Phone ringtone']];
   const PLAY = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13a1 1 0 001.5.86l10.4-6.5a1 1 0 000-1.72L9.5 4.64A1 1 0 008 5.5z"/></svg>';
   const soundRow = (id, label, list, val) => `<div class="sr col"><div class="n">${label}</div><div class="soundrow"><select class="pick wide" id="${id}" aria-label="${label}">${list.map(([k, l]) => `<option value="${k}"${k === val ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select><button class="playbtn" data-play="${id}" aria-label="Play ${label}">${PLAY}</button></div></div>`;
+  // play shows a stop square while the sound plays; tap it again to stop
+  const SOUND_LEN = { chime_cabin: 1.6, chime_leather: 1.8, chime_dusk: 1.5, chime_soft_glass: 3.4, chime_velvet: 3.8, chime_singing_bowl: 6, chime_morning_dew: 3.2, chime_bright_steps: 3, chime_sparkle: 3.6, ring_sunrise: 7, ring_velvet: 7.2, ring_zen: 7.5, ring_lagoon: 6.4, ring_lift: 5.6, default: 5 };
+  const STOP = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5"/></svg>';
+  let previewT = 0;
+  function stopPreview() {
+    clearTimeout(previewT); try { N.stopSoundPreview(); } catch (er) { }
+    document.querySelectorAll('.playbtn.playing').forEach((b) => { b.classList.remove('playing'); b.innerHTML = PLAY; b.setAttribute('aria-label', b.getAttribute('aria-label').replace(/^Stop/, 'Play')); });
+  }
+  function playPreview(key, brief, btn) {
+    stopPreview();
+    try { N.previewSound(key, brief); } catch (er) { return; }
+    if (!btn) return;
+    btn.classList.add('playing'); btn.innerHTML = STOP; btn.setAttribute('aria-label', btn.getAttribute('aria-label').replace(/^Play/, 'Stop'));
+    previewT = setTimeout(stopPreview, ((SOUND_LEN[key] || 5) + 0.3) * 1000);
+  }
   const tog = (id, on, label) => `<button class="tog${on ? ' on' : ''}" role="switch" aria-checked="${on}" aria-label="${esc(label)}" data-tog="${id}"></button>`;
   // settings open as a list of headings; each shows its content when tapped
   const SET_OPEN = new Set();
@@ -2723,7 +2753,7 @@
         <div class="sr"><div><div class="n">Tap the month title</div><div class="d">Shows the whole year and its visions</div></div></div>
         <div class="sr"><div><div class="n">Swipe left on the year</div><div class="d">Opens your vision board</div></div></div>
         <div class="sr"><div><div class="n">Pull down on the calendar</div><div class="d">Shows the whole month (it starts on the day's list)</div></div></div>
-        <div class="sr"><div><div class="n">Swipe left or right</div><div class="d">Opens the month, then moves between months and days</div></div></div>
+        <div class="sr"><div><div class="n">Swipe left or right</div><div class="d">Moves to the next or the day before</div></div></div>
         <div class="sr"><div><div class="n">Push the month up</div><div class="d">Hides the month again</div></div></div>
       </div></section>
       ${lockSection()}
@@ -3065,7 +3095,6 @@
     suppressClick = true;
     setTimeout(() => { suppressClick = false; }, 350);
     let go = Math.abs(st.dx) > 60 ? (st.dx < 0 ? 1 : -1) : 0;
-    if (go && cur === 'calendar' && !calOpen && !st.plan) { st.list.style.transition = 'transform .16s ease, opacity .16s ease'; st.list.style.transform = ''; st.list.style.opacity = ''; calOpen = true; renderCalendar(); return; }
     const nv = st.plan && swipeTo(go);
     if (st.plan && !nv) go = 0;
     st.list.style.transition = 'transform .16s ease, opacity .16s ease';
@@ -4645,7 +4674,7 @@ ${planForAI()}`;
       save(); return;
     }
     if (ds.theme) { S.settings.theme = ds.theme; save(); applyTheme(); $$('[data-theme]').forEach((b) => b.classList.toggle('on', b.dataset.theme === ds.theme)); return; }
-    if (ds.play) { const v = $('#' + ds.play).value; try { N.previewSound(v, ds.play === 'st-ring'); } catch (er) { } return; }
+    if (ds.play) { const btn = e.target.closest('[data-play]'); if (btn.classList.contains('playing')) stopPreview(); else playPreview($('#' + ds.play).value, ds.play === 'st-ring', btn); return; }
     if (ds.tone) { S.settings.tone = ds.tone; save(); convo = []; $$('.tone').forEach((b) => b.classList.toggle('on', b.dataset.tone === ds.tone)); toast(TONES[ds.tone].label + ' it is'); return; }
     if (ds.fix) { try { N.fixPermission(ds.fix); } catch (er) { } return; }
     if (ds.test) { try { N.testRing(ds.test); } catch (er) { } toast(ds.test === 'brief' ? 'A test brief call rings in 5 seconds' : 'A test reminder rings in 5 seconds'); return; }
@@ -4860,8 +4889,8 @@ ${planForAI()}`;
   });
   document.addEventListener('change', (e) => {
     const id = e.target.id;
-    if (id === 'st-chime') { S.settings.chime = e.target.value; save(); try { N.previewSound(e.target.value, false); } catch (er) { } }
-    if (id === 'st-ring') { S.settings.ringtone = e.target.value; save(); try { N.previewSound(e.target.value, true); } catch (er) { } }
+    if (id === 'st-chime') { S.settings.chime = e.target.value; save(); playPreview(e.target.value, false, $('[data-play="st-chime"]')); }
+    if (id === 'st-ring') { S.settings.ringtone = e.target.value; save(); playPreview(e.target.value, true, $('[data-play="st-ring"]')); }
     if (id === 'st-gm') { S.settings.greetMorning = e.target.value.slice(0, 60); save(); renderToday(); }
     if (id === 'st-ge') { S.settings.greetEvening = e.target.value.slice(0, 60); save(); }
     if (id === 'st-voice') { S.settings.voice.name = e.target.value; applyVoice(true); }
@@ -5084,6 +5113,7 @@ ${planForAI()}`;
     onElevenVoices(json) { gotElVoices(json); },
     onLinkPreview(json) { gotPreview(json); },
     onTheme() { applyTheme(); },
+    onUpdate(kind, ok) { onUpdate(kind, ok); },
     getState() { return S; },
     applyRemote(tasks, settings, u) {
       if (tasks) S.tasks = tasks.filter((t) => t && t.id && validDate(t.date));
@@ -5146,6 +5176,7 @@ ${planForAI()}`;
   // ---------- start ----------
   load();
   setTimeout(checkUpdate, 2500);
+  try { if (N.webOk) N.webOk(); } catch (e) { } // these screens started fine
   try { N.setVoice(JSON.stringify(S.settings.voice)); } catch (e) { }
   applyTheme();
   if (window.EasySync) EasySync.onChange(syncRefresh);
