@@ -3050,6 +3050,34 @@
     if (pushY != null && pushY - e.clientY > 70) { pushY = null; foldCal(); }
   }, true);
   document.addEventListener('pointerup', () => { pullY = pushY = null; }, true);
+  // On a phone the page takes a vertical drag over as a scroll and stops sending pointer moves,
+  // so the finger is read from touch events, which keep coming. The list follows the finger a little.
+  let tPull = null, tPush = null;
+  const calList = () => $('#c-plan') || $('#s-calendar .scroll');
+  const calTop = () => { const sc = $('#s-calendar .scroll'); return !sc || sc.scrollTop <= 0; };
+  document.addEventListener('touchstart', (e) => {
+    tPull = tPush = null;
+    if (e.touches.length !== 1 || cur !== 'calendar' || calYear || calWide()) return;
+    const t = e.target, y = e.touches[0].clientY, x = e.touches[0].clientX;
+    if (!t.closest || !t.closest('#s-calendar') || t.closest('input,textarea,select')) return;
+    if (!calOpen && calTop()) tPull = { x, y, done: false };
+    else if (calOpen && t.closest('#c-grid,.calhead,.dows')) tPush = { x, y };
+  }, { capture: true, passive: true });
+  document.addEventListener('touchmove', (e) => {
+    const p = e.touches[0];
+    if (tPull && !tPull.done) {
+      const dy = p.clientY - tPull.y, dx = p.clientX - tPull.x;
+      if (Math.abs(dx) > Math.abs(dy) || !calTop()) { tPull = null; const l = calList(); if (l) { l.style.transform = ''; } return; }
+      const l = calList(); if (l && dy > 0) { l.style.transition = 'none'; l.style.transform = `translateY(${Math.min(48, dy * 0.4)}px)`; }
+      if (dy > 64) { tPull.done = true; if (l) { l.style.transition = ''; l.style.transform = ''; } calOpen = true; renderCalendar(); }
+    } else if (tPush) {
+      const dy = tPush.y - p.clientY;
+      if (dy > 64 && dy > Math.abs(p.clientX - tPush.x)) { tPush = null; foldCal(); }
+    }
+  }, { capture: true, passive: true });
+  const tEnd = () => { if (tPull && !tPull.done) { const l = calList(); if (l) { l.style.transition = 'transform .18s ease'; l.style.transform = ''; } } tPull = tPush = null; };
+  document.addEventListener('touchend', tEnd, true);
+  document.addEventListener('touchcancel', tEnd, true);
   let pushW = 0, pushWAt = 0;
   window.addEventListener('wheel', (e) => { // two fingers up over the month hides it again
     if (cur !== 'calendar' || !calOpen || calYear || calWide() || Math.abs(e.deltaY) <= Math.abs(e.deltaX) || e.deltaY <= 0) return;
