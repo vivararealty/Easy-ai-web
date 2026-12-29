@@ -1918,3 +1918,52 @@ html.dark .kchart .kb:not(.kbadd) .kbd{border-color:#c9cbd4!important}
 #goalsheet .grem input.grt{font-weight:700;color:var(--ink)}
 /* the month sheet's missing row lines up with its reminders */
 #goalsheet .gwmiss .sbox{width:22px;height:22px;border-radius:7px}
+
+/* ---------- the chat, redesigned: deep space, glass, and a glowing orb that listens ---------- */
+#s-talk{--fx-cyan:#5ee7ff;--fx-blue:#5b8cff;--fx-violet:#9b6bff;--fx-ink:#e9eeff;--fx-dim:#9aa6c8;
+  background:radial-gradient(120% 70% at 50% -10%,#1c2c66 0%,#0d1430 45%,#05070f 100%);color:var(--fx-ink);overflow:hidden;isolation:isolate}
+#s-talk::before{content:'';position:absolute;inset:-30%;z-index:-1;pointer-events:none;opacity:.55;filter:blur(60px);
+  background:conic-gradient(from 0deg at 50% 50%,rgba(94,231,255,.0),rgba(94,231,255,.35),rgba(155,107,255,.35),rgba(91,140,255,.0),rgba(94,231,255,.25),rgba(94,231,255,.0));animation:fxSpin 28s linear infinite}
+#s-talk::after{content:'';position:absolute;inset:0;z-index:-1;pointer-events:none;opacity:.07;
+  background-image:linear-gradient(rgba(255,255,255,.6) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.6) 1px,transparent 1px);background-size:34px 34px;
+  -webkit-mask-image:radial-gradient(80% 60% at 50% 0%,#000 0%,transparent 75%);mask-image:radial-gradient(80% 60% at 50% 0%,#000 0%,transparent 75%)}
+@keyframes fxSpin{to{transform:rotate(360deg)}}
+#s-talk .talktop{position:relative;padding:12px 16px 8px;border-bottom:1px solid rgba(120,160,255,.12)}
+#s-talk .talktop .x{color:var(--fx-dim);border-radius:50%}
+#s-talk .talktop .x:hover{color:#fff;background:rgba(255,255,255,.06)}
+#s-talk .talktitle{font-size:17px;letter-spacing:.02em;background:linear-gradient(90deg,#fff 0%,var(--fx-cyan) 55%,var(--fx-violet) 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
+#s-talk .talktitle [data-logo]{filter:drop-shadow(0 0 10px rgba(94,231,255,.45))}
+#s-talk .msgs{gap:14px;padding:16px 18px;scrollbar-width:thin;scrollbar-color:rgba(120,160,255,.25) transparent}
+#s-talk .ai{position:relative;max-width:92%;padding:12px 14px 12px 16px;border-radius:16px;background:linear-gradient(180deg,rgba(255,255,255,.055),rgba(255,255,255,.025));
+  border:1px solid rgba(120,170,255,.18);box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 8px 24px rgba(0,0,0,.25);color:var(--fx-ink);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);animation:fxIn .35s cubic-bezier(.2,.8,.2,1)}
+#s-talk .ai::before{content:'';position:absolute;left:0;top:12px;bottom:12px;width:2px;border-radius:2px;background:linear-gradient(var(--fx-cyan),var(--fx-violet));box-shadow:0 0 10px rgba(94,231,255,.6)}
+#s-talk .ai.muted{color:var(--fx-dim)}
+#s-talk .ai:empty{display:none}
+#s-talk .me{background:linear-gradient(135deg,#3f6dff 0%,#7a4dff 100%);color:#fff;border-radius:18px 18px 4px 18px;box-shadow:0 6px 22px rgba(91,110,255,.35);animation:fxIn .3s cubic-bezier(.2,.8,.2,1)}
+@keyframes fxIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+#s-talk .chips{padding:2px 18px 12px}
+#s-talk .chip{border:1px solid rgba(120,180,255,.32);background:rgba(91,140,255,.08);color:#cfe0ff;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);transition:box-shadow .2s,border-color .2s,background .2s}
+#s-talk .chip:hover{border-color:rgba(94,231,255,.7);background:rgba(94,231,255,.12);box-shadow:0 0 16px rgba(94,231,255,.25)}
+#s-talk .talkbottom{position:relative;background:linear-gradient(180deg,rgba(8,12,28,.2),rgba(8,12,28,.75));border-top:1px solid rgba(120,160,255,.12);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+#s-talk .tstatus{color:#a9c4ff;letter-spacing:.02em}
+#s-talk .bars span{background:linear-gradient(var(--fx-cyan),var(--fx-violet));box-shadow:0 0 8px rgba(94,231,255,.5)}
+#s-talk .round{border:1px solid rgba(120,170,255,.28);background:rgba(255,255,255,.04);color:#cfe0ff}
+#s-talk .round:hover{border-color:rgba(94,231,255,.6);box-shadow:0 0 14px rgba(94,231,255,.2)}
+#s-talk .round.invis{border-color:transparent;background:transparent;box-shadow:none}
+/* the orb */
+#s-talk .bigmic{position:relative;background:radial-gradient(circle at 35% 30%,#9fe9ff 0%,#5b8cff 38%,#6a3df0 75%,#3a1fa8 100%);
+  box-shadow:0 0 0 1px rgba(255,255,255,.15) inset,0 0 24px rgba(94,231,255,.45),0 0 60px rgba(123,77,255,.35);transition:transform .2s,box-shadow .2s}
+#s-talk .bigmic::before{content:'';position:absolute;inset:-8px;border-radius:50%;padding:2px;
+  background:conic-gradient(from 0deg,transparent 0deg,var(--fx-cyan) 90deg,transparent 180deg,var(--fx-violet) 270deg,transparent 360deg);
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;animation:fxSpin 6s linear infinite;opacity:.7}
+#s-talk .bigmic:hover{transform:scale(1.04)}
+#s-talk .bigmic.live{box-shadow:0 0 0 1px rgba(255,255,255,.2) inset,0 0 34px rgba(94,231,255,.75),0 0 90px rgba(123,77,255,.55);animation:fxPulse 1.4s ease-in-out infinite}
+#s-talk .bigmic.live::before{animation-duration:1.6s;opacity:1}
+#s-talk .bigmic.live::after{content:'';position:absolute;inset:0;border-radius:50%;border:2px solid rgba(94,231,255,.6);animation:fxRing 1.4s ease-out infinite}
+@keyframes fxPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}
+@keyframes fxRing{from{transform:scale(1);opacity:.8}to{transform:scale(1.9);opacity:0}}
+#s-talk .typerow input{border:1px solid rgba(120,170,255,.3);background:rgba(255,255,255,.05);color:var(--fx-ink)}
+#s-talk .typerow input:focus{outline:0;border-color:rgba(94,231,255,.7);box-shadow:0 0 0 3px rgba(94,231,255,.15)}
+#s-talk .typerow button{background:linear-gradient(135deg,#3f6dff,#7a4dff);box-shadow:0 4px 16px rgba(91,110,255,.4)}
+@media (min-width:900px){ html.web #s-talk.on{box-shadow:-24px 0 80px rgba(20,30,80,.45);border-left:1px solid rgba(120,160,255,.18)} }
+@media (prefers-reduced-motion:reduce){#s-talk::before,#s-talk .bigmic::before,#s-talk .bigmic.live,#s-talk .bigmic.live::after{animation:none}}

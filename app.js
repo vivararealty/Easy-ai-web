@@ -4574,15 +4574,17 @@ ${planForAI()}`;
     return 'Done.';
   }
   let micHeard = ''; // what the mic has heard so far, so Space can stop it and send that
-  let spaceDown = 0, spaceGone = false;
+  let spaceDown = 0, spaceOn = false, spaceTimer = 0;
   /** Stops the mic and sends what it heard; with nothing heard it just stops. */
   function micSend() { const t = micHeard; stopListening(); convoMode = false; micHeard = ''; if (t) { talkStatus('', false); sendTalk(t); } else talkStatus('Stopped listening', false); }
   document.addEventListener('keyup', (e) => {
     if (e.key !== ' ' || !spaceDown) return;
-    const held = performance.now() - spaceDown > 350; spaceDown = 0;
-    if (!held) return; // a quick tap: keep listening
-    if (listenHandler) micSend(); else spaceGone = true; // let go before the mic even started
+    spaceDown = 0; clearTimeout(spaceTimer);
+    if (!spaceOn) return; // a quick tap: nothing happens
+    spaceOn = false;
+    if (listenHandler) micSend();
   });
+  window.addEventListener('blur', () => { if (spaceDown) { spaceDown = 0; clearTimeout(spaceTimer); if (spaceOn && listenHandler) micSend(); spaceOn = false; } }); // the window lost the key
   function micTap(onText, setStatus, onQuiet) {
     bargeStop();
     if (listenHandler) { stopListening(); convoMode = false; setStatus('Stopped listening', false); return; }
@@ -5502,13 +5504,17 @@ ${planForAI()}`;
       if (e.ctrlKey || e.metaKey || e.altKey || (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable))) return;
       if (['ring', 'incoming', 'call'].includes(cur) || $('#welcome.on')) return;
       if ((e.key === 'n' || e.key === 'N') && cur !== 'talk') { e.preventDefault(); openQuick(base === 'calendar' ? selDay : today()); }
-      if (e.key === ' ') { // hold Space to talk, let go to send; a quick tap leaves the mic on until the next tap
+      if (e.key === ' ') { // hold Space to talk, let go to send; a quick tap does nothing
         e.preventDefault();
-        if (e.repeat) return;
-        if (cur === 'talk' && listenHandler) { spaceDown = 0; micSend(); return; }
-        spaceDown = performance.now(); spaceGone = false;
-        if (cur !== 'talk') { openTalk(); setTimeout(() => { if (!spaceGone && cur === 'talk' && !listenHandler) talkListen(); }, 120); }
-        else talkListen();
+        if (e.repeat || spaceDown) return;
+        spaceDown = performance.now(); spaceOn = false;
+        clearTimeout(spaceTimer);
+        spaceTimer = setTimeout(() => { // still held: now it listens
+          if (!spaceDown) return;
+          spaceOn = true;
+          if (cur !== 'talk') { openTalk(); setTimeout(() => { if (spaceDown && cur === 'talk' && !listenHandler) talkListen(); }, 120); }
+          else if (!listenHandler) talkListen();
+        }, 300);
       }
       // Arrow left/right: change day (like swiping)
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
