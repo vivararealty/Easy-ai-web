@@ -4099,6 +4099,11 @@
     { name: 'move_task', description: 'Move one occurrence of a task to another day (e.g. to tomorrow).', input_schema: { type: 'object', properties: {
       id: { type: 'string' }, from_date: { type: 'string' }, to_date: { type: 'string' }, time: { type: 'string', description: 'Optional new time HH:MM' } }, required: ['id', 'from_date', 'to_date'] } },
     { name: 'delete_task', description: 'Delete a task completely (all repeats).', input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } },
+    { name: 'mark_done_many', description: 'Mark several tasks done (or not done) in one go, e.g. all overdue tasks or everything left today.', input_schema: { type: 'object', properties: {
+      items: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, date: { type: 'string', description: 'The day of that occurrence, YYYY-MM-DD' } }, required: ['id', 'date'] } }, done: { type: 'boolean' } }, required: ['items'] } },
+    { name: 'move_many', description: 'Move several task occurrences to one day in one go, e.g. all overdue tasks to today.', input_schema: { type: 'object', properties: {
+      items: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, from_date: { type: 'string' } }, required: ['id', 'from_date'] } }, to_date: { type: 'string' } }, required: ['items', 'to_date'] } },
+    { name: 'delete_many', description: 'Delete several tasks completely in one go.', input_schema: { type: 'object', properties: { ids: { type: 'array', items: { type: 'string' } } }, required: ['ids'] } },
     { name: 'update_briefs', description: 'Change the daily brief call times or switch them on or off.', input_schema: { type: 'object', properties: {
       morning_time: { type: 'string', description: 'HH:MM' }, evening_time: { type: 'string', description: 'HH:MM' }, morning_on: { type: 'boolean' }, evening_on: { type: 'boolean' } } } }
   ];
@@ -4165,7 +4170,7 @@ Asking for a brief or a rundown ("brief me", "brief me about tomorrow") is a que
 Commands (add, change, move, mark done, delete, set brief times): carry them out with the tools silently, then reply with exactly "Done." and nothing else. Do not repeat back what you did, the time, or the details. Several commands at once: still just "Done."
 Only speak more when you must: if a command is unclear or missing something essential, ask one short question; if a tool fails, say so in one short sentence.
 Questions (what's left, what's tomorrow, anything else): answer briefly and naturally, like a person talking. If they are just chatting, chat back briefly and warmly. If they say goodbye or that's all, say a short goodbye.
-Use the tools to add, change, move, complete or delete tasks and to change brief times. A request to change a task is always a request to change it, even if the plan seems to show it already that way: carry it out. Never say you did something unless you called the tool and it worked. If which task is unclear, ask one short question.
+Use the tools to add, change, move, complete or delete tasks and to change brief times. When one command covers several tasks ("mark them all done", "clear everything overdue", "move the rest to tomorrow"), use one mark_done_many, move_many or delete_many call with every task in it, never one call per task. "Them", "those", "it" and "everything" mean the tasks you and the user were just talking about. Speech can come through misheard ("muk them is done" is "mark them as done"): go by what they clearly mean. A request to change a task is always a request to change it, even if the plan seems to show it already that way: carry it out. Never say you did something unless you called the tool and it worked. If which task is unclear, ask one short question.
 "Remind me at 4pm" means a task at 16:00 with the default alarm (${s.defaultRemind} min before) unless they say otherwise. If they give no time, make it an any-time task.
 A reminder can be a priority (starred: it goes first and the brief starts with it). "Make X a priority", "set a priority reminder to call Jane at 3", "X is urgent": set priority true (add_task or update_task). "Not a priority any more": priority false.
 A reminder can have a checklist of steps. When the user lists several things to do under one reminder ("Kinyua tasks: call leads, post listings, book viewings"), make one task with those steps (add_task with steps). Use add_steps, set_step_done and delete_step to change a checklist. When asked what's left, mention unfinished steps briefly.
@@ -4188,6 +4193,21 @@ ${planForAI()}`;
         return { ok: true, task: taskForAI(t) };
       }
       const t = findTask(x.id);
+      if (name === 'mark_done_many' || name === 'move_many' || name === 'delete_many') {
+        const list = name === 'delete_many' ? (Array.isArray(x.ids) ? x.ids.map((id) => ({ id })) : []) : Array.isArray(x.items) ? x.items : [];
+        if (!list.length) return { ok: false, error: 'give at least one task' };
+        if (name === 'move_many' && !validDate(x.to_date)) return { ok: false, error: 'to_date must be YYYY-MM-DD' };
+        const done = [], failed = [];
+        list.forEach((it) => {
+          const tk = it && findTask(it.id);
+          if (!tk) { failed.push({ id: it && it.id, error: 'no task with that id' }); return; }
+          if (name === 'mark_done_many') { if (!validDate(it.date)) { failed.push({ id: it.id, error: 'date must be YYYY-MM-DD' }); return; } setDone(tk, it.date, x.done !== false); }
+          else if (name === 'move_many') { if (!validDate(it.from_date)) { failed.push({ id: it.id, error: 'from_date must be YYYY-MM-DD' }); return; } moveTask(tk, it.from_date, x.to_date); }
+          else deleteTask(tk);
+          done.push(tk.title);
+        });
+        return { ok: done.length > 0, count: done.length, tasks: done, failed: failed.length ? failed : undefined };
+      }
       if (name === 'update_briefs') {
         if (x.morning_time && validTime(x.morning_time)) S.settings.morning = normTime(x.morning_time);
         if (x.evening_time && validTime(x.evening_time)) S.settings.evening = normTime(x.evening_time);
@@ -4329,18 +4349,28 @@ ${planForAI()}`;
   async function assistant(text, onText) {
     const start = convo.length;
     convo.push({ role: 'user', content: text });
-    let changed = false, hadText = false, fixes = 0, sink = onText, checkMsg = null;
+    let changed = false, hadText = false, fixes = 0, sink = onText, checkMsg = null, nudged = false;
+    // a note from the app goes with the last user turn, so turns always alternate
+    const appNote = (t) => { const note = '[Easy AI app note, not said by the user] ' + t, last = convo[convo.length - 1];
+      if (last && last.role === 'user') last.content = typeof last.content === 'string' ? [{ type: 'text', text: last.content }, { type: 'text', text: note }] : last.content.concat([{ type: 'text', text: note }]);
+      else convo.push({ role: 'user', content: note }); };
     const sys = systemPrompt(), before = JSON.stringify(S.tasks);
     for (let round = 0; round < 7; round++) {
       if (round > 0 && hadText && sink) sink(' ');
-      const r = await askWithFallback({ max_tokens: 600, system: sys, tools: TOOLS, messages: convo }, sink);
+      const r = await askWithFallback({ max_tokens: 1500, system: sys, tools: TOOLS, messages: convo }, sink);
       if (r.status !== 200 || !r.json || !Array.isArray(r.json.content)) { convo.length = start; if (changed) commit(); return { text: claudeError(r), error: true }; }
       const msg = r.json;
       msg.content = msg.content.filter((b) => b && !(b.type === 'text' && !String(b.text || '').trim()) && !(b.type === 'thinking' && (!b.thinking || !b.signature)));
+      msg.content = msg.content.filter((b) => !(b.type === 'tool_use' && b.input == null)); // a tool call cut off half-way is dropped
       if (msg.content.some((b) => b.type === 'text')) hadText = true;
-      convo.push({ role: 'assistant', content: msg.content });
       const uses = msg.content.filter((b) => b.type === 'tool_use');
-      if (msg.stop_reason === 'tool_use' && uses.length) {
+      if (!msg.content.length) { // nothing came back: ask once more instead of giving up
+        if (nudged) break;
+        nudged = true; appNote('You gave no reply. Answer the user\'s last message now: do what they asked with the tools, or ask one short question.');
+        continue;
+      }
+      convo.push({ role: 'assistant', content: msg.content });
+      if (uses.length) { // also when the reply ran out of room part-way: the finished calls still run, and it carries on
         const results = uses.map((u) => {
           const res = runTool(u.name, u.input);
           if (res.ok) changed = true;
@@ -4351,6 +4381,7 @@ ${planForAI()}`;
         continue;
       }
       const out = msg.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
+      if (!out && !changed && !nudged) { nudged = true; appNote('You gave no reply. Answer the user\'s last message now: do what they asked with the tools, or ask one short question.'); continue; }
       // check every day the answer names against the real plan; a wrong one is sent back to be fixed
       const errs = dayErrorsIn(out);
       if (!errs.length && checkMsg) { const i = convo.indexOf(checkMsg); if (i > 0) convo.splice(i - 1, 2); checkMsg = null; } // keep only the corrected answer
@@ -4373,10 +4404,12 @@ ${planForAI()}`;
       }
       // the change was made, so "it's already like that" is never the right answer
       if (JSON.stringify(S.tasks) !== before && /\b(already|was set|is set|it'?s at)\b/i.test(out)) return { text: 'Done.', corrected: true };
-      return { text: out || (changed ? 'Done.' : "Sorry, I didn't catch that. Could you say it again?"), corrected: fixes > 0 };
+      return { text: out || (changed ? 'Done.' : "Sorry, I couldn't do that. Could you say it another way?"), corrected: fixes > 0 };
     }
     if (changed) commit();
-    return { text: changed ? 'Done.' : "Sorry, I didn't catch that. Could you say it again?" };
+    // never leave the conversation on a question it can't answer next time
+    while (convo.length > start && convo[convo.length - 1].role === 'assistant' && convo[convo.length - 1].content.some((b) => b.type === 'tool_use')) convo.pop();
+    return { text: changed ? 'Done.' : "Sorry, I couldn't do that. Could you say it another way?" };
   }
 
   /** Opened by the power button: straight to Talk with the mic on. */
@@ -4406,8 +4439,10 @@ ${planForAI()}`;
     $('#k-bars').classList.toggle('live', !!live);
     $('#k-mic').classList.toggle('live', !!live);
   }
+  let talkOpenedAt = 0;
   function openTalk() {
     if (locked) { needUnlock(openTalk); return; }
+    talkOpenedAt = performance.now();
     show('talk');
     if (!$('#k-msgs').children.length) {
       addMsg('ai', hasKey() ? "Tell me what to remember, or ask what's on today." :
@@ -4415,6 +4450,13 @@ ${planForAI()}`;
     }
     talkStatus(hasKey() ? 'Tap the mic and talk' : 'Try "Brief my day"', false);
   }
+  // on a computer the talk panel sits at the side: a click anywhere outside it closes it (and does nothing else)
+  document.addEventListener('click', (e) => {
+    if (!desk() || cur !== 'talk' || talkLaunch || performance.now() - talkOpenedAt < 400) return;
+    if (!e.target.closest || e.target.closest('#s-talk, #toast, #lock')) return;
+    e.preventDefault(); e.stopPropagation();
+    leaveTalk();
+  }, true);
   function leaveTalk() {
     convoMode = false; stopListening(); stopSpeaking(); talkBusy = false;
     if (talkLaunch) {
@@ -4531,14 +4573,24 @@ ${planForAI()}`;
     toast(`Moved ${open.length} to tomorrow`, true);
     return 'Done.';
   }
+  let micHeard = ''; // what the mic has heard so far, so Space can stop it and send that
+  let spaceDown = 0, spaceGone = false;
+  /** Stops the mic and sends what it heard; with nothing heard it just stops. */
+  function micSend() { const t = micHeard; stopListening(); convoMode = false; micHeard = ''; if (t) { talkStatus('', false); sendTalk(t); } else talkStatus('Stopped listening', false); }
+  document.addEventListener('keyup', (e) => {
+    if (e.key !== ' ' || !spaceDown) return;
+    const held = performance.now() - spaceDown > 350; spaceDown = 0;
+    if (!held) return; // a quick tap: keep listening
+    if (listenHandler) micSend(); else spaceGone = true; // let go before the mic even started
+  });
   function micTap(onText, setStatus, onQuiet) {
     bargeStop();
     if (listenHandler) { stopListening(); convoMode = false; setStatus('Stopped listening', false); return; }
     stopSpeaking();
-    let last = '';
+    let last = ''; micHeard = '';
     setStatus('Listening…', true);
     listen((ev) => {
-      if (ev.type === 'partial' && ev.text) { last = ev.text; setStatus(ev.text, true); }
+      if (ev.type === 'partial' && ev.text) { last = micHeard = ev.text; setStatus(ev.text, true); }
       else if (ev.type === 'final') { listenHandler = null; const t = ev.text || last; setStatus('', false); if (t) onText(t); else { if (onQuiet) { onQuiet(); setStatus('Tap the mic when you want to talk again.', false); } else setStatus("I didn't catch that. Tap the mic and try again.", false); } }
       else if (ev.type === 'error') {
         listenHandler = null;
@@ -5399,7 +5451,7 @@ ${planForAI()}`;
         const b = Object.assign({}, ev.content_block);
         if (b.type === 'text') b.text = b.text || '';
         if (b.type === 'thinking') { b.thinking = b.thinking || ''; b.signature = b.signature || ''; }
-        if (b.type === 'tool_use') { b.input = {}; st.json[ev.index] = ''; }
+        if (b.type === 'tool_use') { b.input = null; st.json[ev.index] = ''; } // filled in when it has fully arrived
         st.msg.content[ev.index] = b;
       } else if (ev.type === 'content_block_delta') {
         const b = st.msg.content[ev.index];
@@ -5410,7 +5462,7 @@ ${planForAI()}`;
         else if (ev.delta.type === 'signature_delta') b.signature = (b.signature || '') + (ev.delta.signature || '');
       } else if (ev.type === 'content_block_stop') {
         const b = st.msg.content[ev.index];
-        if (b && b.type === 'tool_use') { try { b.input = st.json[ev.index] ? JSON.parse(st.json[ev.index]) : {}; } catch (e) { b.input = {}; } }
+        if (b && b.type === 'tool_use') { try { b.input = st.json[ev.index] ? JSON.parse(st.json[ev.index]) : {}; } catch (e) { b.input = null; } }
       } else if (ev.type === 'message_delta') {
         if (ev.delta && ev.delta.stop_reason) st.msg.stop_reason = ev.delta.stop_reason;
       } else if (ev.type === 'error') st.err = ev.error || { type: 'error' };
@@ -5450,7 +5502,14 @@ ${planForAI()}`;
       if (e.ctrlKey || e.metaKey || e.altKey || (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable))) return;
       if (['ring', 'incoming', 'call'].includes(cur) || $('#welcome.on')) return;
       if ((e.key === 'n' || e.key === 'N') && cur !== 'talk') { e.preventDefault(); openQuick(base === 'calendar' ? selDay : today()); }
-      if (e.key === ' ') { e.preventDefault(); if (cur !== 'talk') openTalk(); setTimeout(() => { if (cur === 'talk' && !listenHandler) talkListen(); }, 120); }
+      if (e.key === ' ') { // hold Space to talk, let go to send; a quick tap leaves the mic on until the next tap
+        e.preventDefault();
+        if (e.repeat) return;
+        if (cur === 'talk' && listenHandler) { spaceDown = 0; micSend(); return; }
+        spaceDown = performance.now(); spaceGone = false;
+        if (cur !== 'talk') { openTalk(); setTimeout(() => { if (!spaceGone && cur === 'talk' && !listenHandler) talkListen(); }, 120); }
+        else talkListen();
+      }
       // Arrow left/right: change day (like swiping)
       if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
         if (cur === 'plan') { e.preventDefault(); planShift(e.key === 'ArrowRight' ? 1 : -1); return; }
