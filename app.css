@@ -1769,3 +1769,152 @@ html,body,#s-plan{overscroll-behavior-x:none}
 .ytile .yml{display:flex!important;flex-direction:column;gap:3px;width:100%;-webkit-line-clamp:unset;overflow:visible;font-size:12px;line-height:1.25}
 .ytile .yml > span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .ytile .yml .msn{min-width:15px;height:15px;font-size:10px;margin-right:4px}
+
+/* ---------- computer: Vision's year looks like Calendar's year: the months in the same narrow left column, the visions beside them ---------- */
+@media (min-width:900px){
+  html.web #s-plan.ysplit .scroll{display:grid;grid-template-columns:minmax(520px,46%) minmax(0,1fr);grid-template-rows:auto 1fr;align-content:start;padding:0}
+  html.web #s-plan.ysplit .scroll>*{max-width:none;margin-left:0;margin-right:0;min-width:0}
+  html.web #s-plan.ysplit .phead{grid-column:1;grid-row:1;padding:22px 16px 12px;justify-content:flex-start}
+  html.web #s-plan.ysplit #p-back{display:none}
+  html.web #s-plan.ysplit #p-body{grid-column:1;grid-row:2;align-self:start;position:sticky;top:0;padding:0 14px 24px}
+  /* smaller words inside the months so each tile reads cleanly */
+  html.web #s-plan.ysplit .ytile{min-height:70px;padding:8px 10px}
+  html.web #s-plan.ysplit .ytile b{font-size:14px}
+  html.web #s-plan.ysplit .ytile .yml,html.web #s-plan.ysplit .ytile .yms{font-size:11.5px;line-height:1.3;margin-top:2px}
+  html.web #s-plan.ysplit .ytile .msn{transform:scale(.85);transform-origin:left center}
+  html.web #s-plan.ysplit .ytile.ms .ringwrap svg,html.web #s-plan.ysplit .ytile.ms .vok{width:16px;height:16px}
+  /* the visions two by two, so many fit without scrolling; opening one never moves its neighbour sideways */
+  html.web #s-plan.ysplit #p-goal .kyear{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:start}
+  html.web #s-plan.ysplit #p-goal .kyear .kv{margin:0}
+  html.web #s-plan.ysplit #p-goal{grid-column:2;grid-row:1/-1;align-self:stretch;min-height:100%;padding:26px 32px 40px;border-left:1px solid var(--line);box-sizing:border-box}
+}
+}
+.cvnone{font-size:14px;color:var(--mute);margin:6px 2px 12px}
+#ag-delall.shown{animation:calIn .3s cubic-bezier(.2,.8,.2,1)}
+/* computer: dragging visions and board photos */
+@media (min-width:900px){ html.web [data-vdrag]{cursor:grab} html.web [data-vbdrag]{cursor:grab} }
+.dragging{opacity:.4}
+.kv.dropb{box-shadow:0 -3px 0 0 var(--blue)}
+.kv.dropa{box-shadow:0 3px 0 0 var(--blue)}
+@media (min-width:900px){ html.web #s-plan.ysplit .kyear .kv.dropb{box-shadow:-3px 0 0 0 var(--blue)} html.web #s-plan.ysplit .kyear .kv.dropa{box-shadow:3px 0 0 0 var(--blue)} }
+.vbx.vbdrop{outline:3px dashed var(--blue);outline-offset:-3px}
+/* a month opened from the year page: a quiet way back */
+.backyr{display:inline-flex;align-items:center;gap:4px;min-height:32px;padding:0 12px 0 8px;margin:0 0 10px;border-radius:16px;font-size:13px;font-weight:700;color:var(--blue);background:transparent}
+.backyr:hover{background:var(--hi)}
+/* an opened month with nothing set for it this month: a red row, shaped like its weekly reminders */
+.kchart .kb.kbmiss{background:#fdecea;color:#b3261e}
+.kchart .kb.kbmiss .kbt{color:#b3261e;font-weight:600}
+.kchart .kb.kbmiss .kbw{color:#b3261e;opacity:.8}
+.kchart .kb.kbmiss .kbd{border:2px dashed #d0574e!important;background:transparent}
+html.dark .kchart .kb.kbmiss{background:rgba(255,122,102,.12)}
+html.dark .kchart .kb.kbmiss .kbt,html.dark .kchart .kb.kbmiss .kbw{color:#ff7a66}
+
+/* ---------- goal sheet: a vision, a month and a week each look like themselves ---------- */
+.gbadge{flex:none;display:grid;place-items:center;font-weight:800;line-height:1}
+.gbadge:empty{display:none}
+.gbadge svg{width:16px;height:16px}
+.gbadge.gbv{width:34px;height:34px;border-radius:50%;background:#fff;color:var(--blue);font-size:16px;box-shadow:0 1px 3px rgba(22,24,29,.12)}
+.gbadge.gbm{width:28px;height:28px;border-radius:50%;background:#2e7d43;color:#fff;font-size:14px}
+#goalsheet.msunset .gbadge.gbm{background:#c62828}
+.gbadge.gbw{width:22px;height:22px;color:#e0a100}
+.gbadge.gbw svg{width:18px;height:18px}
+.gbadge.gbo{display:none}
+#goalsheet.vis .gsheet{background:#e8f0fb}
+#goalsheet.msv .gsheet{box-shadow:inset 6px 0 0 #2e7d43,0 10px 30px rgba(22,24,29,.18)}
+#goalsheet.msv.msunset .gsheet{box-shadow:inset 6px 0 0 #c62828,0 10px 30px rgba(22,24,29,.18)}
+#goalsheet.wkv .gsheet{background:#fff}
+html.dark #goalsheet.vis .gsheet{background:#1c2636}
+html.dark .gbadge.gbv{background:#2a3446;color:#cfe0ff}
+.gnamerow{align-items:center}
+/* the months of a month: tap them to change */
+button.gperiod{font:inherit;background:none;border:0;padding:4px 6px;margin:0;border-radius:8px;color:inherit;cursor:default}
+#goalsheet.msv button.gperiod{color:var(--blue);cursor:pointer}
+#goalsheet.msv button.gperiod:hover{background:var(--hi)}
+/* a month's week: its days under its name */
+.gwmain{flex:1;min-width:0;display:flex;flex-direction:column}
+.gwmain .gwed{padding-bottom:4px}
+.gwdays{display:flex;flex-wrap:wrap;gap:6px;padding:0 0 10px}
+.gwday{display:inline-flex;align-items:center;min-height:26px;padding:0 9px;border-radius:13px;font-size:12.5px;font-weight:700;background:#eef7f0;color:#2e7d43}
+.gwday.done{background:#2e7d43;color:#fff}
+.gwday.more{background:var(--hi);color:var(--mute)}
+.gwday.add{background:transparent;border:1.5px dashed #b9c0cc;color:var(--blue);cursor:pointer}
+/* a week: its free days can be tapped to add one */
+.gdd.add{cursor:pointer;border:1.5px dashed #c9ced8;background:transparent}
+.gdd.add:hover{border-color:var(--blue);color:var(--blue)}
+/* changing a month's months: only the months */
+#mosheet.mvonly #mo-in,#mosheet.mvonly #mo-visl,#mosheet.mvonly #mo-vis{display:none}
+.gbadge.gbw svg,.gbadge.gbw svg *{fill:#e0a100;stroke:#e0a100}
+
+/* ---------- one look per layer, everywhere: a vision, a month, a reminder ----------
+   Vision: blue, heaviest, a touch larger. Month: dark ink, bold. Reminder (weekly or daily): softer grey, regular. */
+:root{--vis-ink:#1f4f8f;--mo-ink:#16181d;--rem-ink:#16181d}
+html.dark{--vis-ink:#9cc0ff;--mo-ink:#eceef3;--rem-ink:#eceef3}
+/* visions */
+.kchart .kv .kvh .kn{color:var(--vis-ink);font-weight:800;letter-spacing:-.01em}
+.cvn b,#p-vis b{color:var(--vis-ink);font-weight:800}
+#goalsheet.vis #g-title{color:var(--vis-ink);font-weight:800;letter-spacing:-.01em}
+.kchart .kv .kvh .kl{color:var(--vis-ink);opacity:.7}
+/* months */
+.kchart .km .kmh .kn{color:var(--mo-ink);font-weight:700;letter-spacing:0}
+#goalsheet.msv #g-title{color:var(--mo-ink);font-weight:700}
+#goalsheet .gms b{color:var(--mo-ink);font-weight:700}
+.kchart .km.done .kmh .kn{color:var(--faint)}
+/* weekly and daily reminders */
+.kchart .kb .kbt{color:var(--rem-ink);font-weight:700}
+#goalsheet .gwk .stx b{color:var(--rem-ink);font-weight:700;font-size:15px}
+#goalsheet.wkv #g-title{color:var(--rem-ink);font-weight:600;font-size:16px}
+#goalsheet .grt{color:var(--rem-ink);font-weight:700}
+/* ---------- week sheet: the reminder is the header ---------- */
+#goalsheet.wkv .gnamerow{display:none}
+#goalsheet.wkv .ltitle{align-items:center;gap:8px}
+#goalsheet #g-wkhead{flex:1;min-width:0}
+#goalsheet #g-wkhead:empty{display:none}
+#goalsheet #g-wkhead .grem{margin:0;cursor:pointer}
+#goalsheet .grem button.grbox{padding:0;cursor:pointer;background:transparent}
+#goalsheet .grem button.grbox.on{background:#2e7d43}
+#goalsheet .grem input.grt{flex:1;min-width:0;border:0;outline:0;background:transparent;padding:2px 4px;margin:-2px -4px;border-radius:6px;font:inherit;font-size:15px;font-weight:600;color:var(--rem-ink);cursor:text}
+#goalsheet .grem input.grt:hover{background:rgba(22,24,29,.05)}
+#goalsheet .grem input.grt:focus{background:#fff;box-shadow:inset 0 -2px 0 var(--blue)}
+html.dark #goalsheet .grem input.grt:focus{background:#24262e}
+/* month sheet: a month with nothing set for it this month */
+#goalsheet .gwmiss{display:flex;align-items:center;gap:12px;width:100%;padding:8px 10px;margin:0 0 4px;border-radius:10px;background:#fdecea;text-align:left;cursor:pointer}
+#goalsheet .gwmiss .sbox{border:2px dashed #d0574e;background:transparent}
+#goalsheet .gwmiss small{display:block;font-size:12px;color:#b3261e;opacity:.85}
+#goalsheet .gwmiss b{font-size:15px;font-weight:600;color:#b3261e}
+html.dark #goalsheet .gwmiss{background:rgba(255,122,102,.12)}
+html.dark #goalsheet .gwmiss b,html.dark #goalsheet .gwmiss small{color:#ff7a66}
+
+/* ---------- months in italics, everywhere ---------- */
+.kchart .km .kmh .kn,#goalsheet.msv #g-title,#goalsheet .gms b,.ytile .yml>span,.ytile .yms,.gwb>span,#p-ms,.lmo,.cvms{font-style:italic}
+.lvi{color:var(--vis-ink);font-weight:700}
+.lmo{font-style:italic}
+/* ---------- reminders, everywhere, exactly as a reminder row: square box, gold star, bold name, grey line under ---------- */
+.kchart .kb:not(.kbadd){display:grid;grid-template-columns:30px minmax(0,1fr) auto;grid-template-rows:auto auto;align-items:center;column-gap:0;padding:6px 4px;min-height:44px}
+.kchart .kb:not(.kbadd) .kbd{grid-column:1;grid-row:1/3;width:20px!important;height:20px!important;border-radius:6px!important;border:2px solid var(--ink)!important;background:none}
+.kchart .kb.done:not(.kbadd) .kbd{background:var(--blue)!important;border-color:var(--blue)!important}
+.kchart .kb:not(.kbadd) .kbs{display:none}
+.kchart .kb:not(.kbadd) .kbt{grid-column:2;grid-row:1;font-size:15px;font-weight:700;color:var(--ink);line-height:1.3}
+.kchart .kb:not(.kbadd) .kbt::before{content:'';display:inline-block;width:13px;height:13px;margin:0 5px -1px 0;background:#e0a100;clip-path:polygon(50% 4%,61% 37%,96% 38%,68% 59%,78% 93%,50% 73%,22% 93%,32% 59%,4% 38%,39% 37%)}
+.kchart .kb:not(.kbadd) .kbw{grid-column:2;grid-row:2;font-size:13px;font-weight:400;color:var(--mute);text-align:left;white-space:normal}
+.kchart .kb:not(.kbadd) .kbed{grid-column:3;grid-row:1/3}
+.kchart .kb.done:not(.kbadd) .kbt{color:var(--faint);text-decoration:line-through}
+.kchart .kb.kbmiss .kbt::before{display:none}
+.kchart .kb.kbmiss .kbd{border:2px dashed #d0574e!important}
+.kchart .kb.kbmiss .kbt{color:#b3261e}
+.kchart .kb.kbmiss .kbw{color:#b3261e;opacity:.85}
+html.dark .kchart .kb:not(.kbadd) .kbd{border-color:#c9cbd4!important}
+/* the month sheet's weeks */
+#goalsheet .gwk.rem{align-items:flex-start;gap:4px}
+#goalsheet .gwk.rem .chk{flex:none;height:auto;padding-top:8px}
+#goalsheet .gwk.rem .chk span{width:22px;height:22px;border-radius:7px;border:2px solid var(--ink);display:grid;place-items:center;color:#fff}
+#goalsheet .gwk.rem.done .chk span{background:var(--blue);border-color:var(--blue)}
+#goalsheet .gwk.rem .chk svg{width:14px;height:14px}
+#goalsheet .gwk.rem .gwed{flex-direction:column;align-items:flex-start;gap:2px;padding:8px 0 6px}
+#goalsheet .gwk.rem .ti .star{width:14px;height:14px;fill:#e0a100;margin-right:5px;vertical-align:-1px}
+#goalsheet .gwk.rem.done .ti{color:var(--faint);text-decoration:line-through}
+/* the week sheet's own reminder card: the same box, star and weight */
+#goalsheet .grem button.grbox{width:22px;height:22px;border-radius:7px;border:2px solid var(--ink)}
+#goalsheet .grem button.grbox.on{background:var(--blue);border-color:var(--blue)}
+#goalsheet .grem input.grt{font-weight:700;color:var(--ink)}
+/* the month sheet's missing row lines up with its reminders */
+#goalsheet .gwmiss .sbox{width:22px;height:22px;border-radius:7px}
